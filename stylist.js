@@ -625,8 +625,9 @@ function results(){
  const baseWarmth=baseGarments.reduce((sum,g)=>sum+warmth(g),0);
  const accessoryWarmth=displayedGarments.filter(g=>['scarf','gloves','hat'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
  const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
-  byid('st-count').textContent='Outfit comfort temperature: '+(75-fullWarmth).toFixed(1)+'°F';
-  byid('st-count').title='Estimated outdoor comfort temperature with all displayed insulating garments worn, using the same 75°F target as outfit eligibility.';
+  const coreWarmth=displayedGarments.filter(g=>['top','dress','bottom','shoe'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
+  byid('st-count').textContent='Outfit comfort: '+(75-fullWarmth).toFixed(1)+'–'+(75-coreWarmth).toFixed(1)+'°F';
+  byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the 75°F comfort target; only the lower temperature is used for outfit eligibility.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
  const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&!ST.activities.every(a=>a.type==='Home')&&(()=>{const temps=outdoorScheduleHours().map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
  const slots=SLOT_ORDER.map(role=>{
