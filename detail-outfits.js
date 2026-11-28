@@ -17,7 +17,7 @@ function approved(a,b){
  return pairTrainable(a,b)?homePairAllowed(a,b)&&sharedTrainableActivity(a,b)&&vote===true:vote!==false;
 }
 let active=null;
-function* build(anchor){
+function* build(anchor,locks={}){
  const anchorRole=role(anchor);if(!anchorRole)return [];
  const sameContext=g=>intersect(tags(anchor,'seasons'),tags(g,'seasons')).size&&(coverupRole(anchor)||coverupRole(g)||intersect(tags(anchor,'occasions'),tags(g,'occasions')).size);
  const by=Object.fromEntries(order.map(r=>[r,[]]));
@@ -33,6 +33,7 @@ function* build(anchor){
   by[r].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   if(r===anchorRole)by[r]=by[r].filter(g=>parts(g).some(p=>p.item_code===anchor.item_code));
   else if(r!=='top')by[r].unshift(null);
+  if(Object.hasOwn(locks,r))by[r]=by[r].filter(g=>code(g)===locks[r]);
  }
  const variants=[],seen=new Set();let nodes=0;
  function* completion(forcedRole,forcedCode,fixedTop=null){
@@ -94,14 +95,14 @@ function paint(session){
  const anchorRole=role(session.anchor);
  const choices=r=>[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
  root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px"><small>'+variants.length.toLocaleString()+' unique outfits listed</small><div style="display:flex;align-items:center;gap:8px"><button type="button" class="secondary" data-detail-outfit-step="-1" aria-label="Previous outfit">‹</button><small>'+(session.index+1)+' / '+variants.length+'</small><button type="button" class="secondary" data-detail-outfit-step="1" aria-label="Next outfit">›</button></div></div><div class="stylist-slots">'+order.map(r=>{
-  const g=current[r],opts=choices(r),idx=opts.indexOf(code(g)),locked=r===anchorRole;
-  return '<div class="stylist-slot'+(locked?' locked-slot':'')+'" data-detail-swipe="'+r+'"><div class="slot-head">'+labels[r]+(locked?' <small>Fixed item</small>':'')+'</div>'+
-   (g?'<div class="garment-wrap-s"><div class="garment-s">'+(g.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" src="'+esc(image(g.layerBase))+'" alt="'+esc(g.layerBase.name)+'"><img draggable="false" class="layer-outer-s" src="'+esc(image(g.layerOuter))+'" alt="'+esc(g.layerOuter.name)+'"></div>':'<img draggable="false" src="'+esc(image(g))+'" alt="'+esc(g.name)+'">')+'<div class="name">'+esc(g.name)+'</div></div></div>':'<div class="slot-empty">—</div>')+
-   (opts.length>1?'<div class="slot-controls"><button type="button" data-detail-outfit-role="'+r+'" data-step="-1" aria-label="Previous '+labels[r]+'">‹</button><small>'+(idx+1)+' / '+opts.length+'</small><button type="button" data-detail-outfit-role="'+r+'" data-step="1" aria-label="Next '+labels[r]+'">›</button></div>':'')+'</div>';
+  const g=current[r],opts=choices(r),idx=opts.indexOf(code(g)),locked=r===anchorRole||Object.hasOwn(session.locks,r);
+  return '<div class="stylist-slot'+(locked?' locked-slot':'')+'" data-detail-swipe="'+r+'"><div class="slot-head">'+labels[r]+'<button type="button" class="slot-lock-s" data-detail-lock="'+r+'" aria-pressed="'+locked+'" '+(r===anchorRole?'disabled':'')+'>'+(locked?'Locked':'Lock')+'</button>'+'</div>'+
+   (g?'<div class="garment-wrap-s"><div class="garment-s">'+(g.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" data-detail-link="'+esc(g.layerBase.item_code)+'" src="'+esc(image(g.layerBase))+'" alt="'+esc(g.layerBase.name)+'"><img draggable="false" class="layer-outer-s" data-detail-link="'+esc(g.layerOuter.item_code)+'" src="'+esc(image(g.layerOuter))+'" alt="'+esc(g.layerOuter.name)+'"></div>':'<img draggable="false" data-detail-link="'+esc(g.item_code)+'" src="'+esc(image(g))+'" alt="'+esc(g.name)+'">')+'<div class="name">'+esc(g.name)+'</div></div></div>':'<div class="slot-empty">—</div>')+
+   (!locked&&opts.length>1?'<div class="slot-controls"><button type="button" data-detail-outfit-role="'+r+'" data-step="-1" aria-label="Previous '+labels[r]+'">‹</button><small>'+(idx+1)+' / '+opts.length+'</small><button type="button" data-detail-outfit-role="'+r+'" data-step="1" aria-label="Next '+labels[r]+'">›</button></div>':'')+'</div>';
  }).join('')+'</div>';
 }
 function cycle(session,r,step){
- const variants=session.variants;if(!variants.length)return;
+ const variants=session.variants;if(!variants.length||r===role(session.anchor)||Object.hasOwn(session.locks,r))return;
  const current=variants[session.index];
  const opts=[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
  if(opts.length<2)return;
@@ -112,19 +113,25 @@ function cycle(session,r,step){
 }
 window.mountDetailOutfits=function(anchor){
  const root=document.getElementById('detail-approved-outfits');if(!root)return;
- const session={root,anchor,variants:[],index:0};active=session;
- const iterator=build(anchor);root.innerHTML='<p class="hint" role="status">Finding approved outfits…</p>';
- function run(){if(active!==session||!root.isConnected)return;try{const start=performance.now();let result;do{result=iterator.next();if(result.done){session.variants=result.value;paint(session);return;}}while(performance.now()-start<12);setTimeout(run,0);}catch(err){root.textContent='Unable to generate approved outfits.';console.error(err);}}
- setTimeout(run,0);
+ const session={root,anchor,variants:[],index:0,locks:{}};active=session;
+ rebuild(session);
 };
+function rebuild(session){
+ const {root,anchor}=session;const previous=session.variants[session.index];const revision=(session.revision||0)+1;session.revision=revision;
+ const iterator=build(anchor,session.locks);root.innerHTML='<p class="hint" role="status">Finding approved outfits…</p>';
+ function run(){if(active!==session||session.revision!==revision||!root.isConnected)return;try{const start=performance.now();let result;do{result=iterator.next();if(result.done){session.variants=result.value;session.index=0;if(previous){let score=-1;session.variants.forEach((v,i)=>{const n=order.filter(k=>code(v[k])===code(previous[k])).length;if(n>score){score=n;session.index=i;}});}paint(session);return;}}while(performance.now()-start<12);setTimeout(run,0);}catch(err){root.textContent='Unable to generate approved outfits.';console.error(err);}}
+ setTimeout(run,0);
+}
 document.addEventListener('click',e=>{
+ const link=e.target.closest('[data-detail-link]');if(link&&active?.root.contains(link)){if(!suppressTap&&link.dataset.detailLink!==active.anchor.item_code)openItemDetail(link.dataset.detailLink,detailReturnPage,'matches');return;}
  const t=e.target.closest('button');if(!t||!active?.root.contains(t))return;
+ if(t.dataset.detailLock){const r=t.dataset.detailLock;if(r===role(active.anchor))return;if(Object.hasOwn(active.locks,r))delete active.locks[r];else active.locks[r]=code(active.variants[active.index][r]);rebuild(active);return;}
  if(t.dataset.detailOutfitStep&&active.variants.length){active.index=(active.index+Number(t.dataset.detailOutfitStep)+active.variants.length)%active.variants.length;paint(active);}
  if(t.dataset.detailOutfitRole)cycle(active,t.dataset.detailOutfitRole,Number(t.dataset.step));
 });
-let swipe=null;
+let swipe=null,suppressTap=false;
 document.addEventListener('touchstart',e=>{const el=e.target.closest('[data-detail-swipe]');if(el&&active?.root.contains(el)&&e.touches.length===1)swipe={r:el.dataset.detailSwipe,x:e.touches[0].clientX,y:e.touches[0].clientY,session:active};},{passive:true});
-document.addEventListener('touchend',e=>{if(!swipe)return;const s=swipe;swipe=null;if(s.session!==active||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-s.x,dy=e.changedTouches[0].clientY-s.y;if(Math.abs(dx)>35&&Math.abs(dx)>Math.abs(dy)*1.5)cycle(active,s.r,dx<0?1:-1);},{passive:true});
+document.addEventListener('touchend',e=>{if(!swipe)return;const s=swipe;swipe=null;if(s.session!==active||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-s.x,dy=e.changedTouches[0].clientY-s.y;if(Math.abs(dx)>35&&Math.abs(dx)>Math.abs(dy)*1.5){suppressTap=true;setTimeout(()=>{suppressTap=false;},400);cycle(active,s.r,dx<0?1:-1);}},{passive:true});
 document.addEventListener('touchcancel',()=>{swipe=null;},{passive:true});
 if(state.page==='detail'&&state.detailTab==='matches'){const anchor=state.items.find(g=>g.item_code===state.selected);if(anchor)window.mountDetailOutfits(anchor);}
 })();
