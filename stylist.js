@@ -311,10 +311,11 @@ function* buildUncached(){
  const variants=[];
  const seen=new Set();
  let explored=0;
- function* findCompletion(forcedRole,forcedCode){
+ function* findCompletion(forcedRole,forcedCode,fixedTop=null){
   const fixed=new Map();
 
   if(forcedRole)fixed.set(forcedRole,forcedCode);
+  if(fixedTop)fixed.set('top',fixedTop);
   const constraintKey=roles.map(role=>fixed.get(role)||'*').join('|');
   if(validityCache.has(constraintKey))return validityCache.get(constraintKey);
   const picked={};
@@ -420,6 +421,10 @@ function* buildUncached(){
    add(yield* findCompletion(role,code));
    yield null;
   }
+ }
+ for(const top of layered.filter(g=>g.layerBase?.category==='Dresses'))for(const jacket of allOptions.outer){
+  if(jacket&&!validatedPair(top,jacket))continue;
+  add(yield* findCompletion('outer',optionCode(jacket),top.item_code));yield null;
  }
  variants.sort((a,b)=>outfitOrderKey(a)-outfitOrderKey(b));
  return variants.length?[{id:'all-outfits',variants}]:[];
@@ -538,7 +543,7 @@ function garmentFor(v,role){return v.garments.find(x=>roleOf(x)===role||(role===
 function itemCode(v,role){return garmentFor(v,role)?.item_code||''}
 function selectedCode(v,role){return itemCode(v,role)||(OPTIONAL_ROLES.has(role)?NONE:'')}
 function matchingLocks(g,omit=null){return g.variants.filter(v=>[...lockedRoles].every(r=>r===omit||!slotSelection[r]||selectedCode(v,r)===slotSelection[r]))}
-function optionsForSlot(g,role){return matchingLocks(g,role)}
+function optionsForSlot(g,role){const variants=matchingLocks(g,role);return role==='outer'&&slotSelection.top?.startsWith('layer:')&&variants.some(v=>selectedCode(v,'top')===slotSelection.top&&garmentFor(v,'top')?.layerBase?.category==='Dresses')?variants.filter(v=>selectedCode(v,'top')===slotSelection.top):variants}
 function toggleLock(role){
  if(['scarf','hat','gloves'].includes(role)&&(previewNoneRoles.has('outer')||explicitlyNone('outer')))return;
  const g=build()?.[ST.cluster];if(!g)return;
@@ -711,7 +716,7 @@ function cycleSlot(role,step){
  previewNoneRoles.delete(role);
  if(role==='outer'&&code!==NONE){for(const accessory of ['scarf','hat','gloves'])previewNoneRoles.delete(accessory);}
  // If a lock is switched, preserve all other locks; update unlocked slots to a valid outfit.
- const matches=matchingLocks(g,role).filter(v=>selectedCode(v,role)===code);
+ const matches=variants.filter(v=>selectedCode(v,role)===code);
  if(!matches.length)return;
  const v=matches[0];
  for(const r of SLOT_ORDER)if(!lockedRoles.has(r)||r===role)slotSelection[r]=selectedCode(v,r);
