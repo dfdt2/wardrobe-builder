@@ -244,7 +244,7 @@ function* buildUncached(){
   return activities.length&&activities.every(a=>a.type==='Home')?indoorTemp:ST.weather?.[h]?.temp;
  }).filter(Number.isFinite);
  const coldest=temperatures.length?Math.min(...temperatures):null;
- const warmest=temperatures.length?Math.max(...temperatures):null;
+
  const accessoryThresholds={hat:40,scarf:60,gloves:50};
  const requiredWalkingSteps=ST.activities.reduce((n,a)=>n+walkingSteps(a),0);
  const outsideHours=outdoorScheduleHours();
@@ -290,12 +290,12 @@ function* buildUncached(){
  for(const role of roles)allOptions[role].sort((a,b)=>garmentOrderKey(role,a?.item_code||NONE)-garmentOrderKey(role,b?.item_code||NONE));
  const optionCode=item=>item?.item_code||NONE;
  const validityCache=new Map();
- const minimumShoeWarmth=(homeOnly||noShoe)?0:(by.shoe.length?Math.min(...by.shoe.map(warmth)):Infinity);
+
  // Safe upper bounds for remaining warmth. These are optimistic: ignoring
  // compatibility can only make the bound larger, never discard a valid outfit.
  const maxWarmth=role=>Math.max(0,...allOptions[role].filter(Boolean).map(warmth));
  const roleWarmthMax={bottom:maxWarmth('bottom'),shoe:maxWarmth('shoe'),outer:maxWarmth('outer'),scarf:maxWarmth('scarf'),gloves:maxWarmth('gloves'),hat:maxWarmth('hat'),belt:0,tights:maxWarmth('tights')};
- const coldLimit=temperatures.length?70-Math.min(...temperatures):null;
+ const coldLimit=coldest===null?null:75-comfortTolerance()-coldest;
  const permits=(items,candidate)=>{
   if(!candidate)return true;
   // Belts require a positive Trainer vote with the chosen pants, even when
@@ -331,21 +331,8 @@ function* buildUncached(){
       roleWarmthMax.outer+roleWarmthMax.scarf+roleWarmthMax.gloves+roleWarmthMax.hat+roleWarmthMax.tights;
     if(current+remaining<coldLimit-1e-8)return null;
    }
-   // A top/bottom combination already too warm with the lightest eligible shoe
-   // cannot become valid by adding shoes, coats or accessories.
-   if(index===2&&!homeOnly&&!noOuter&&temperatures.length){
-    const part=[picked.top,picked.bottom].filter(Boolean);
-    const lowerBound=part.reduce((sum,g)=>sum+(g.layerBase?warmth(g.layerBase):warmth(g)),0)+minimumShoeWarmth;
-    if(warmest+effectiveWarmth(lowerBound)>80)return null;
-   }
-   // Reject impossible core looks before exploring coats, bags or accessories.
-   // Added layers only increase warmth, so an already-too-warm base cannot pass.
-   if(index===3&&!homeOnly&&!noOuter&&temperatures.length){
-    const baseWarmth=[picked.top,picked.bottom,picked.shoe].filter(Boolean).reduce((sum,g)=>sum+warmth(g),0);
-    if(warmest+effectiveWarmth(baseWarmth-(picked.top?.layerOuter&&!baseOnly(picked.top.layerBase)?warmth(picked.top.layerOuter):0))>80)return null;
-   }
    // Prune a partial outfit as soon as even its warmest possible completion
-   // cannot reach 70°F at the coldest scheduled hour. This avoids exhaustive
+   // cannot reach the comfort tolerance at the coldest scheduled hour. This avoids exhaustive
    // Date-activity searches over coats, scarves, hats, gloves, and bags.
    // For each future optional role, assume the warmest possible garment;
    // hence the bound is conservative and cannot reject a valid completion.
@@ -367,9 +354,9 @@ function* buildUncached(){
     const baseWarmth=base.reduce((sum,g)=>sum+warmth(g),0)+(picked.tights?warmth(picked.tights):0);
     const accessoryWarmth=['scarf','gloves','hat'].reduce((sum,role)=>sum+(picked[role]?warmth(picked[role]):0),0);
     const coat=picked.outer;
-    // Check only extrema: all garments at minimum, any permitted subset at maximum.
+    // Match all selected insulating garments to the coldest scheduled temperature.
     const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
-    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75),layeredComfortError(warmest,baseWarmth,coat,picked.scarf,picked.gloves,picked.hat,picked.top?.layerOuter&&!baseOnly(picked.top.layerBase)?warmth(picked.top.layerOuter):0)]:[];
+    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75)]:[];
     if(!homeOnly&&!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
     const score=Math.max(0,100-Math.round((errors.length?errors.reduce((sum,e)=>sum+e,0)/errors.length:0)*4));
     return {garments:selected.filter(Boolean).slice(),score,layer:coat||null};
@@ -590,7 +577,7 @@ function emptyReason(){
  const combos=basePairs.reduce((n,[t,b])=>n+shoes.filter(sh=>compatibleSet([t,b,sh])).length,0);
  const hours=scheduleHours();
  const temperatures=hours.map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);
- const context=temperatures.length?' Scheduled temperatures: '+Math.round(Math.min(...temperatures))+'–'+Math.round(Math.max(...temperatures))+'°F.':' Weather data unavailable for the selected hours.';
+ const context=temperatures.length?' Scheduled minimum: '+Math.round(Math.min(...temperatures))+'°F.':' Weather data unavailable for the selected hours.';
  if(!combos)return 'No approved top + bottom + shoe combinations meet the selected activity tags. Check that cloud decisions have finished loading.'+context;
  return combos+' approved complete combinations meet your activity tags, but none pass the remaining temperature/layer requirements.'+context+' The ±'+comfortTolerance()+'°F comfort constraint is still enforced.';
 }
@@ -633,23 +620,15 @@ function results(){
  const displayedGarments=chosen.garments.filter(x=>!previewNoneRoles.has(roleOf(x))&&!(jacketRemoved&&['scarf','hat','gloves'].includes(roleOf(x))));
  currentTravelSlots=displayedGarments.map(x=>({role:roleOf(x),codes:x.layerBase?[x.layerBase.item_code,x.layerOuter.item_code]:[x.item_code]}));
   currentOutfitCodes=[...new Set(displayedGarments.flatMap(x=>x.layerBase?[x.layerBase.item_code,x.layerOuter.item_code]:[x.item_code]).filter(Boolean))];
- const baseGarments=displayedGarments.filter(g=>!['outer','bag','hat','scarf','gloves','jewelry','hair'].includes(roleOf(g)));
+ const baseGarments=displayedGarments.filter(g=>['top','dress','bottom','shoe','tights'].includes(roleOf(g)));
  const coat=displayedGarments.find(g=>group(g.category)==='outer');
  const baseWarmth=baseGarments.reduce((sum,g)=>sum+warmth(g),0);
  const accessoryWarmth=displayedGarments.filter(g=>['scarf','gloves','hat'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
- // The outfit's usable temperature envelope includes removable layers:
- // cold end = all garments worn; warm end = the mandatory base after
- // removing outerwear, accessories and any removable overshirt.
- // Scarves/hats/gloves can only be worn with the jacket; removing all of them
- // is always a valid configuration. A dress remains part of the base.
  const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
- const removableTopWarmth=garmentFor(chosen,'top')?.layerOuter&&!baseOnly(garmentFor(chosen,'top').layerBase)?warmth(garmentFor(chosen,'top').layerOuter):0;
- const minimumWarmth=baseWarmth-removableTopWarmth;
- const fullLow=Math.round(67-fullWarmth),fullHigh=Math.round(77-minimumWarmth);
- byid('st-count').textContent='Adjustable range: '+fullLow+'–'+fullHigh+'°F';
- byid('st-count').title='Full outfit with every layer at the cold end; mandatory base with optional layers removed at the warm end (67–77°F comfort envelope). Outfit eligibility may use a stricter comfort target.';
- const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
- const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&!ST.activities.every(a=>a.type==='Home')&&scheduleHours().some(h=>{const temp=ST.weather?.[h]?.temp;return Number.isFinite(temp)&&layeredComfortError(temp,baseWarmth,null)>comfortTolerance();});
+  byid('st-count').textContent='Outfit comfort temperature: '+(75-fullWarmth).toFixed(1)+'°F';
+  byid('st-count').title='Estimated outdoor comfort temperature with all displayed insulating garments worn, using the same 75°F target as outfit eligibility.';
+  const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
+ const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&!ST.activities.every(a=>a.type==='Home')&&(()=>{const temps=outdoorScheduleHours().map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
  const slots=SLOT_ORDER.map(role=>{
   const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=garmentFor(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
   if(OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
