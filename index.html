@@ -652,7 +652,7 @@ window.wardrobeAppRules=function(){
   'Required base: top + pants/skirt + shoes, or dress + shoes; shoes can be omitted at home',
   'Layered tops/dresses require a positively reviewed Base Layer ↔ Outer Layer pairing',
   'Removable coats, accessories and outer shirt layers are evaluated as optional at the warmest temperature',
-  'Comfort target '+target+'°F; tolerance ±'+tolerance+'°F, evaluated at scheduled temperature extrema',
+  'Comfort target '+target+'°F; tolerance ±'+tolerance+'°F, evaluated at the coldest scheduled temperature',
   'Shoes must meet the requested walking-step limit when specified'
  ];
  return '<section class="panel" style="margin-top:22px"><h2 style="margin-top:0">App Rules</h2><h3>Trainer — Active Compatibility Rules</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:7px 15px;font-size:12px">'+TRAINER_RULE_LABELS.map(v=>'<div>• '+esc(v)+'</div>').join('')+'</div><h3 style="margin-top:24px">Stylist — Outfit Rules</h3><div style="display:grid;gap:9px;font-size:13px">'+lines.map(v=>'<div>• '+esc(v)+'</div>').join('')+'</div></section>';
@@ -738,7 +738,7 @@ if(t.dataset.decision){const curr=trainerCurrent();if(!curr)return;const key=pai
 @keyframes photo-spin{to{transform:rotate(360deg)}}
 @media(max-width:420px){#photo-edit-overlay #photo-adjust-panel{gap:9px;padding:10px 12px}#photo-edit-overlay .photo-edit-head{height:62px}}
  .layer-role-fields{display:grid;gap:6px}.layer-role-fields label[hidden]{display:none!important}
-</style><script src="photo-add.js?v=20261126-reference-editor"></script><link rel="stylesheet" href="stylist.css?v=20261114-flagged"><script src="stylist.js?v=20261128-layer-roles"></script><script src="cloud.js?v=20261126-travel"></script><script src="travel.js?v=20261128-unified"></script><script src="detail-outfits.js?v=20261128-layer-roles"></script><script src="bulk-wardrobe.js?v=20261128-layer-roles"></script><style> 
+</style><script src="photo-add.js?v=20261126-reference-editor"></script><link rel="stylesheet" href="stylist.css?v=20261114-flagged"><script src="stylist.js?v=20261128-minimum-only"></script><script src="cloud.js?v=20261126-travel"></script><script src="travel.js?v=20261128-unified"></script><script src="detail-outfits.js?v=20261128-layer-roles"></script><script src="bulk-wardrobe.js?v=20261128-layer-roles"></script><style> 
 /* HIG refinement: preserve layout, imagery, navigation and interaction logic. */
 :root{--ui-secondary:#707078;--ui-tertiary:#74747d;--ui-touch:44px;--ui-focus:#555}
 button:focus-visible,summary:focus-visible,select:focus-visible,input:not([type=range]):focus-visible,textarea:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
