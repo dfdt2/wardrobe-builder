@@ -738,4 +738,63 @@ if(t.dataset.decision){const curr=trainerCurrent();if(!curr)return;const key=pai
 @keyframes photo-spin{to{transform:rotate(360deg)}}
 @media(max-width:420px){#photo-edit-overlay #photo-adjust-panel{gap:9px;padding:10px 12px}#photo-edit-overlay .photo-edit-head{height:62px}}
  .layer-role-fields{display:grid;gap:6px}.layer-role-fields label[hidden]{display:none!important}
-</style><script src="photo-add.js?v=20261126-reference-editor"></script><link rel="stylesheet" href="stylist.css?v=20261114-flagged"><script src="stylist.js?v=20261128-layer-roles"></script><script src="cloud.js?v=20261126-travel"></script><script src="travel.js?v=20261128-unified"></script><script src="detail-outfits.js?v=20261128-layer-roles"></script><script src="bulk-wardrobe.js?v=20261128-layer-roles"></script></body></html>
+</style><script src="photo-add.js?v=20261126-reference-editor"></script><link rel="stylesheet" href="stylist.css?v=20261114-flagged"><script src="stylist.js?v=20261128-layer-roles"></script><script src="cloud.js?v=20261126-travel"></script><script src="travel.js?v=20261128-unified"></script><script src="detail-outfits.js?v=20261128-layer-roles"></script><script src="bulk-wardrobe.js?v=20261128-layer-roles"></script><style> 
+/* HIG refinement: preserve layout, imagery, navigation and interaction logic. */
+:root{--ui-secondary:#707078;--ui-tertiary:#74747d;--ui-touch:44px;--ui-focus:#555}
+button:focus-visible,summary:focus-visible,select:focus-visible,input:not([type=range]):focus-visible,textarea:focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
+button:not(:disabled):active{filter:brightness(.95)}
+.iconbtn,.heading #bulk-toggle,.filter-trigger{min-width:44px;min-height:44px}
+.sort-trigger{min-height:44px}
+.shell:has(.wardrobe-controls) .catbar,.shell:has(.wardrobe-controls) .subbar{min-height:44px}
+.catbar button,.subbar button{color:var(--ui-secondary)}
+.wardrobe-grid .tile strong{color:var(--ui-secondary)}
+.wardrobe-grid .tile small,.tile small{color:var(--ui-tertiary)}
+.bottomnav button{color:var(--ui-secondary)}
+.bottomnav button small{font-size:11px;line-height:1.2}
+.bottomnav button.active{color:var(--ink)}
+.field label,.edit-text-field span,.note,.empty,.stat small{color:var(--ui-secondary)}
+.detailsrow{grid-template-columns:minmax(0,36fr) minmax(0,64fr)}
+.detailsrow>*{min-width:0;overflow-wrap:anywhere}
+.primary,.secondary,.actions button,.filter-section-title,.edit-section>summary{min-height:44px}
+.filter-chip{min-height:36px}
+.filter-chip-wrap{gap:8px}
+.filter-section-title{line-height:1.3}
+.filter-heading #filter-close{top:50%;transform:translateY(-50%)}
+.edit-chip span{min-height:40px;display:flex;align-items:center}
+.edit-color-choice{min-height:64px}
+.edit-text-field input,.edit-text-field select{min-height:44px}
+.modal{max-height:90dvh;overscroll-behavior:contain}
+.network-rating-name small,.travel-trip-dates,.tr-day-title span,.tr-weather-label,.tr-cal-hint{color:var(--ui-secondary)}
+.network-ranking-controls select{min-height:44px}
+.travel-trip-menu{width:44px;height:44px}
+.travel-trip-meta{margin-top:4px}
+.travel-create-tile{color:var(--ui-secondary)}
+.tr-setup-bar button,.tr-month button,.tr-city-search button,.tr-cover-actions button,.tr-photo-label,.tr-city-result{min-height:44px}
+.tr-hero-controls button{min-width:44px;min-height:44px}
+.tr-detail-tabs button{min-height:44px;color:var(--ui-secondary)}
+.tr-detail-tabs button.active{color:var(--ink)}
+.tr-day-meta .tr-weather-refresh{min-width:44px;min-height:44px;justify-content:center}
+.stylist .small,.stylist .navigator-s,.stylist .slot-empty{color:var(--ui-secondary)}
+.stylist .slot-head{line-height:1.3}
+.stylist .activity-s>select{min-height:44px}
+.stylist button.tiny.remove-s{height:44px}
+.stylist .slot-controls button{min-height:36px}
+.stylist .garment-s .name{line-height:1.35}
+.stylist .panel-s{min-width:0}
+#bulk-overlay .bulk-sheet{overscroll-behavior:contain}
+#bulk-overlay .bulk-sheet header button{min-width:44px;min-height:44px}
+#bulk-overlay .bulk-sheet>button[data-bulk]{min-height:44px}
+#bulk-bar .bulk-actions button{min-height:44px}
+#photo-edit-overlay .photo-floating-actions button{min-height:44px}
+#photo-edit-overlay #photo-undo{width:44px;height:44px}
+#photo-edit-overlay .photo-toolstrip button{min-height:44px}
+@media(max-width:650px){
+ .field input:not([type=range]),.field select,.field textarea,.edit-text-field input,.edit-text-field select,.search,.stylist input:not([type=range]),.stylist select{font-size:16px}
+ .wardrobe-grid .tile strong{font-size:12px}
+ .wardrobe-grid .tile small{font-size:11px}
+ .bottomnav button small{font-size:10px}
+}
+@media(prefers-reduced-motion:reduce){
+ .progress>div,.net-screen .net-node,.net-screen .net-links line{transition:none}
+}
+</style></body></html>
