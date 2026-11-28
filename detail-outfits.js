@@ -35,7 +35,7 @@ function* build(anchor){
   else if(r!=='top')by[r].unshift(null);
  }
  const variants=[],seen=new Set();let nodes=0;
- function* completion(forcedRole,forcedCode){
+ function* completion(forcedRole,forcedCode,fixedTop=null){
   const picked={},selected=[];
   const forcedItem=forcedRole?by[forcedRole].find(g=>code(g)===forcedCode):null;
   
@@ -52,12 +52,14 @@ function* build(anchor){
    if(r==='tights')choices=choices.filter(x=>!x||picked.bottom||isDress(picked.top));
    if(r==='hair')choices=choices.filter(x=>!x|| (visible(picked.top).some(g=>g.category==='Tops'||coverupRole(g)==='top')&&visible(picked.top).filter(g=>g.category==='Tops'||coverupRole(g)==='top').every(g=>pairTrainable(g,x)&&approved(g,x))));
    if(r===forcedRole)choices=choices.filter(x=>code(x)===forcedCode);
+   if(r==='top'&&fixedTop)choices=choices.filter(x=>code(x)===fixedTop);
    // A forced weather accessory requires a jacket; a forced belt requires a belt-eligible bottom.
    if(r==='outer'&&weatherAccessories.includes(forcedRole)&&forcedCode)choices=choices.filter(Boolean);
    if(r==='bottom'&&forcedRole==='belt'&&forcedCode)choices=choices.filter(x=>x&&beltBottomAllowed(x));
    for(const g of choices){
     const ps=parts(g),shown=visible(g);
     if(shown.some(p=>selected.some(q=>!approved(p,q))))continue;
+    if(r==='outer'&&g&&picked.top?.layerBase?.category==='Dresses'&&!parts(picked.top).every(p=>pairTrainable(p,g)&&approved(p,g)))continue;
     let ss=seasons,oo=occasions;
     for(const p of ps){ss=intersect(ss,tags(p,'seasons'));if(!coverupRole(p))oo=intersect(oo,tags(p,'occasions'));}
     if(r==='top'&&g&&!g.layerBase&&baseOnly(g))oo=intersect(oo,new Set(['home']));
@@ -78,6 +80,10 @@ function* build(anchor){
  const first=yield* completion(null,null);if(!first)return [];
  add(first);
  for(const r of order)for(const g of by[r]){add(yield* completion(r,code(g)));yield null;}
+ // Preserve each valid layered dress and jacket pairing, not merely one completion per garment.
+ for(const top of by.top.filter(g=>g.layerBase?.category==='Dresses'))for(const jacket of by.outer){
+  add(yield* completion('outer',code(jacket),code(top)));yield null;
+ }
  return variants;
 }
 function paint(session){
@@ -86,7 +92,7 @@ function paint(session){
  if(!variants.length){root.innerHTML='<p class="hint">No complete approved outfits found for this item.</p>';return;}
  const current=variants[session.index];
  const anchorRole=role(session.anchor);
- const choices=r=>[...new Set(variants.map(v=>code(v[r])))];
+ const choices=r=>[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
  root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px"><small>'+variants.length.toLocaleString()+' unique outfits listed</small><div style="display:flex;align-items:center;gap:8px"><button type="button" class="secondary" data-detail-outfit-step="-1" aria-label="Previous outfit">‹</button><small>'+(session.index+1)+' / '+variants.length+'</small><button type="button" class="secondary" data-detail-outfit-step="1" aria-label="Next outfit">›</button></div></div><div class="stylist-slots">'+order.map(r=>{
   const g=current[r],opts=choices(r),idx=opts.indexOf(code(g)),locked=r===anchorRole;
   return '<div class="stylist-slot'+(locked?' locked-slot':'')+'" data-detail-swipe="'+r+'"><div class="slot-head">'+labels[r]+(locked?' <small>Fixed item</small>':'')+'</div>'+
@@ -97,11 +103,11 @@ function paint(session){
 function cycle(session,r,step){
  const variants=session.variants;if(!variants.length)return;
  const current=variants[session.index];
- const opts=[...new Set(variants.map(v=>code(v[r])))];
+ const opts=[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
  if(opts.length<2)return;
  const next=opts[(opts.indexOf(code(current[r]))+step+opts.length)%opts.length];
  let best=-1,score=-1;
- variants.forEach((v,i)=>{if(code(v[r])!==next)return;const n=order.filter(k=>k!==r&&code(v[k])===code(current[k])).length;if(n>score){best=i;score=n;}});
+ variants.forEach((v,i)=>{if(code(v[r])!==next||(r==='outer'&&code(v.top)!==code(current.top)))return;const n=order.filter(k=>k!==r&&code(v[k])===code(current[k])).length;if(n>score){best=i;score=n;}});
  if(best>=0){session.index=best;paint(session);}
 }
 window.mountDetailOutfits=function(anchor){
