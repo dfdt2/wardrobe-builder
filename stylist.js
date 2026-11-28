@@ -214,7 +214,7 @@ const ROLE=(c,g)=>{const role=g?roleOf(g):c==='Tops'?'top':(['Pants','Skirts'].i
 const TRAINABLE=new Set(['bottom|top','shoes|top','bottom|shoes','bottom|outer','outer|top','dress|outer','dress|shoes','bag|top','bag|outer','bag|dress','hat|outer','gloves|outer','gloves|top','hat|top','outer|scarf','scarf|top','dress|scarf','hat|scarf','gloves|scarf','gloves|hat','belt|bottom','bottom|tights','dress|tights','hair|top']);
 const trainedPairType=(a,b)=>pairTrainable(a,b);
 function trainerEligible(a,b){return trainedPairType(a,b)&&homePairAllowed(a,b)&&sharedTrainableActivity(a,b)}
-function validatedPair(a,b){if(a?.layerBase)return validatedPair(a.layerBase,b)&&validatedPair(a.layerOuter,b);if(b?.layerBase)return validatedPair(a,b.layerBase)&&validatedPair(a,b.layerOuter);const key=[a.item_code,b.item_code].sort().join('::');return trainedPairType(a,b)?trainerEligible(a,b)&&state.pairs[key]===true:state.pairs[key]!==false}
+function validatedPair(a,b){if(a?.layerBase)return (a.layerBase.category!=='Dresses'||validatedPair(a.layerBase,b))&&validatedPair(a.layerOuter,b);if(b?.layerBase)return (b.layerBase.category!=='Dresses'||validatedPair(a,b.layerBase))&&validatedPair(a,b.layerOuter);const key=[a.item_code,b.item_code].sort().join('::');return trainedPairType(a,b)?trainerEligible(a,b)&&state.pairs[key]===true:state.pairs[key]!==false}
 function compatibleSet(items){return items.every((x,i)=>items.slice(i+1).every(y=>validatedPair(x,y)))}
 function hasOccasion(g,type){return (g.occasions||[]).some(o=>String(o).trim().toLowerCase()===String(type).trim().toLowerCase())}
 // A complete base outfit is either top + pants/skirt + shoes, or dress + shoes.
@@ -272,13 +272,13 @@ function* buildUncached(){
  for(let i=0;i<topsAndDresses.length;i++)for(let j=i+1;j<topsAndDresses.length;j++){
   const a=topsAndDresses[i],b=topsAndDresses[j];
   if(!isLayerPair(a,b)||!trainerEligible(a,b)||state.pairs[[a.item_code,b.item_code].sort().join('::')]!==true)continue;
-  const base=layerRole(a)==='base'?a:b,outer=base===a?b:a,code='layer:'+base.item_code+'+'+outer.item_code;
+  for(const [base,outer] of layerDirections(a,b)){const code='layer:'+base.item_code+'+'+outer.item_code;
 
-  layered.push({...base,category:a.category==='Dresses'||b.category==='Dresses'?'Dresses':'Tops',item_code:code,name:base.name+' + '+outer.name,layerBase:base,layerOuter:outer});
+  layered.push({...base,category:a.category==='Dresses'||b.category==='Dresses'?'Dresses':'Tops',item_code:code,name:base.name+' + '+outer.name,layerBase:base,layerOuter:outer});}
  }
  const roles=['top','bottom','shoe','outer','scarf','gloves','hat','bag','belt','tights','jewelry','hair'];
  const allOptions={
-  top:[...by.top,...by.dress,...layered],bottom:[...by.bottom,null],
+  top:[...by.top.filter(g=>!baseOnly(g)||homeOnly),...by.dress,...layered],bottom:[...by.bottom,null],
   shoe:noShoe?[null]:homeOnly?[...by.shoe,null]:by.shoe,
   outer:noOuter?[null]:[null,...by.outer],
   scarf:[null,...by.scarf],gloves:[null,...by.gloves],hat:[null,...by.hat],
@@ -342,7 +342,7 @@ function* buildUncached(){
    // Added layers only increase warmth, so an already-too-warm base cannot pass.
    if(index===3&&!homeOnly&&!noOuter&&temperatures.length){
     const baseWarmth=[picked.top,picked.bottom,picked.shoe].filter(Boolean).reduce((sum,g)=>sum+warmth(g),0);
-    if(warmest+effectiveWarmth(baseWarmth-(picked.top?.layerOuter?warmth(picked.top.layerOuter):0))>80)return null;
+    if(warmest+effectiveWarmth(baseWarmth-(picked.top?.layerOuter&&!baseOnly(picked.top.layerBase)?warmth(picked.top.layerOuter):0))>80)return null;
    }
    // Prune a partial outfit as soon as even its warmest possible completion
    // cannot reach 70°F at the coldest scheduled hour. This avoids exhaustive
@@ -369,7 +369,7 @@ function* buildUncached(){
     const coat=picked.outer;
     // Check only extrema: all garments at minimum, any permitted subset at maximum.
     const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
-    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75),layeredComfortError(warmest,baseWarmth,coat,picked.scarf,picked.gloves,picked.hat,picked.top?.layerOuter?warmth(picked.top.layerOuter):0)]:[];
+    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75),layeredComfortError(warmest,baseWarmth,coat,picked.scarf,picked.gloves,picked.hat,picked.top?.layerOuter&&!baseOnly(picked.top.layerBase)?warmth(picked.top.layerOuter):0)]:[];
     if(!homeOnly&&!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
     const score=Math.max(0,100-Math.round((errors.length?errors.reduce((sum,e)=>sum+e,0)/errors.length:0)*4));
     return {garments:selected.filter(Boolean).slice(),score,layer:coat||null};
@@ -377,7 +377,7 @@ function* buildUncached(){
    const role=roles[index];
    let choices=allOptions[role];
    // Dresses are displayed in the top slot and do not have a separate bottom.
-   if(role==='bottom')choices=picked.top&&roleOf(picked.top)==='dress'?[null]:allOptions.bottom.filter(Boolean);
+   if(role==='bottom')choices=picked.top&&roleOf(picked.top)==='dress'?[null]:allOptions.bottom.filter(g=>g&&(!baseOnly(picked.top)||picked.top.layerBase||g.category==='Pants'));
    if(role==='belt'){
     // Belts are never inferred compatible: only an eligible, explicitly
     // approved belt–bottom pairing may enter an outfit.
@@ -392,7 +392,7 @@ function* buildUncached(){
    // A single pair of tights may be worn underneath one dress or one bottom.
    if(role==='tights'&&!picked.bottom&&roleOf(picked.top)!=='dress')choices=[null];
    if(role==='hair'){
-    const tops=(picked.top?.layerBase?[picked.top.layerBase,picked.top.layerOuter]:[picked.top]).filter(g=>g?.category==='Tops');
+    const tops=(picked.top?.layerBase?[picked.top.layerOuter]:[picked.top]).filter(g=>g?.category==='Tops');
     choices=tops.length?choices.filter(g=>!g||tops.every(t=>trainerEligible(t,g)&&validatedPair(t,g))):[null];
    }
     if(role==='top'&&!choices.length)return null;
@@ -643,7 +643,7 @@ function results(){
  // Scarves/hats/gloves can only be worn with the jacket; removing all of them
  // is always a valid configuration. A dress remains part of the base.
  const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
- const removableTopWarmth=garmentFor(chosen,'top')?.layerOuter?warmth(garmentFor(chosen,'top').layerOuter):0;
+ const removableTopWarmth=garmentFor(chosen,'top')?.layerOuter&&!baseOnly(garmentFor(chosen,'top').layerBase)?warmth(garmentFor(chosen,'top').layerOuter):0;
  const minimumWarmth=baseWarmth-removableTopWarmth;
  const fullLow=Math.round(67-fullWarmth),fullHigh=Math.round(77-minimumWarmth);
  byid('st-count').textContent='Adjustable range: '+fullLow+'–'+fullHigh+'°F';
