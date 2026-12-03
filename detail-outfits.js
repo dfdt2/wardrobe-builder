@@ -49,7 +49,10 @@ function* build(anchor,locks={}){
    if(r==='shoe'&&!occasions.has('home'))choices=choices.filter(Boolean);
    if(r==='shoe'&&choices.includes(null)&&occasions.has('home'))choices=[...choices.filter(Boolean),null];
    if(weatherAccessories.includes(r)&&!picked.outer)choices=choices.filter(x=>!x);
-   if(r==='belt')choices=choices.filter(x=>!x||(picked.bottom&&beltBottomAllowed(picked.bottom)&&pairTrainable(x,picked.bottom)&&approved(x,picked.bottom)));
+   if(r==='belt'){
+    const shirt=picked.top?.layerOuter||picked.top;
+    choices=choices.filter(x=>!x||(picked.bottom&&beltBottomAllowed(picked.bottom)&&pairTrainable(x,picked.bottom)&&approved(x,picked.bottom)&&shirt?.category==='Tops'&&pairTrainable(x,shirt)&&approved(x,shirt)));
+   }
    if(r==='tights')choices=choices.filter(x=>!x||picked.bottom||isDress(picked.top));
    if(r==='hair')choices=choices.filter(x=>!x|| (visible(picked.top).some(g=>g.category==='Tops'||coverupRole(g)==='top')&&visible(picked.top).filter(g=>g.category==='Tops'||coverupRole(g)==='top').every(g=>pairTrainable(g,x)&&approved(g,x))));
    if(r===forcedRole)choices=choices.filter(x=>code(x)===forcedCode);
