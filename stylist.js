@@ -211,7 +211,7 @@ function rainSensitiveGarment(g){
 // compatibility trainer. A missing, excluded, or unreviewed trained pair is
 // never an implicit approval.
 const ROLE=(c,g)=>{const role=g?roleOf(g):c==='Tops'?'top':(['Pants','Skirts'].includes(c)?'bottom':c==='Shoes'?'shoe':c==='Outerwear'?'outer':c==='Bags'?'bag':c==='Dresses'?'dress':null);return role==='shoe'?'shoes':role;};
-const TRAINABLE=new Set(['bottom|top','shoes|top','bottom|shoes','bottom|outer','outer|top','dress|outer','dress|shoes','bag|top','bag|outer','bag|dress','hat|outer','gloves|outer','gloves|top','hat|top','outer|scarf','scarf|top','dress|scarf','hat|scarf','gloves|scarf','gloves|hat','belt|bottom','bottom|tights','dress|tights','hair|top']);
+const TRAINABLE=new Set(['bottom|top','shoes|top','bottom|shoes','bottom|outer','outer|top','dress|outer','dress|shoes','bag|top','bag|outer','bag|dress','hat|outer','gloves|outer','gloves|top','hat|top','outer|scarf','scarf|top','dress|scarf','hat|scarf','gloves|scarf','gloves|hat','belt|bottom','belt|top','bottom|tights','dress|tights','hair|top']);
 const trainedPairType=(a,b)=>pairTrainable(a,b);
 function trainerEligible(a,b){return trainedPairType(a,b)&&homePairAllowed(a,b)&&sharedTrainableActivity(a,b)}
 function validatedPair(a,b){const layeredDress=a?.layerBase?.category==='Dresses'?a:b?.layerBase?.category==='Dresses'?b:null;const jacket=layeredDress===a?b:a;if(layeredDress&&roleOf(jacket)==='outer')return [layeredDress.layerBase,layeredDress.layerOuter].every(g=>trainerEligible(g,jacket)&&state.pairs[[g.item_code,jacket.item_code].sort().join('::')]===true);if(a?.layerBase)return (a.layerBase.category!=='Dresses'||validatedPair(a.layerBase,b))&&validatedPair(a.layerOuter,b);if(b?.layerBase)return (b.layerBase.category!=='Dresses'||validatedPair(a,b.layerBase))&&validatedPair(a,b.layerOuter);const key=[a.item_code,b.item_code].sort().join('::');return trainedPairType(a,b)?trainerEligible(a,b)&&state.pairs[key]===true:state.pairs[key]!==false}
@@ -368,12 +368,14 @@ function* buildUncached(){
    if(role==='bottom')choices=picked.top&&roleOf(picked.top)==='dress'?[null]:allOptions.bottom.filter(g=>g&&(!baseOnly(picked.top)||picked.top.layerBase||g.category==='Pants'));
    if(role==='belt'){
     // Belts are never inferred compatible: only an eligible, explicitly
-    // approved belt–bottom pairing may enter an outfit.
+    // approved belt–bottom and belt–visible-top pairings may enter an outfit.
     const bottom=picked.bottom;
-    choices=bottom&&beltBottomAllowed(bottom)
+    const shirt=picked.top?.layerOuter||picked.top;
+    choices=bottom&&beltBottomAllowed(bottom)&&shirt?.category==='Tops'
       ?allOptions.belt.filter(b=>!b||(
-        trainerEligible(b,bottom)&&
-        state.pairs[[b.item_code,bottom.item_code].sort().join('::')]===true
+        trainerEligible(b,bottom)&&trainerEligible(b,shirt)&&
+        state.pairs[[b.item_code,bottom.item_code].sort().join('::')]===true&&
+        state.pairs[[b.item_code,shirt.item_code].sort().join('::')]===true
       ))
       :[null];
    }
