@@ -653,7 +653,7 @@ function results(){
    (current?'<div class="garment-wrap-s">'+((current.flagged===true||current.layerBase?.flagged===true||current.layerOuter?.flagged===true)?'<span class="stylist-flag-badge" aria-label="Flagged garment" title="Flagged">!</span>':'')+'<button type="button" class="exclude-garment-s" data-st="'+(current.layerBase?'exclude-pair':'exclude-item')+'" data-item-code="'+E(current.item_code)+'" aria-label="Remove '+E(current.name)+' from outfit choices" title="Remove for this outfit">×</button><button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(primaryGarment(current).item_code)+'" aria-label="View '+E(primaryGarment(current).name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y">'+(current.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" '+(current.layerBase.category==='Dresses'?'style="z-index:3" ':'')+'src="'+E(getimage(current.layerBase))+'" alt="'+E(current.layerBase.name)+'"><img draggable="false" class="layer-outer-s" '+(current.layerBase.category==='Dresses'?'style="z-index:1" ':'')+'src="'+E(getimage(current.layerOuter))+'" alt="'+E(current.layerOuter.name)+'"></div>':'<img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'">')+(current.layerBase?'':'<div class="name">'+E(current.name)+'</div>')+'</button>'+'</div>':'<div class="slot-empty">No '+(role==='bag'?'bag':role==='outer'?'jacket':labels[role].toLowerCase())+(role==='outer'&&noOuterWarning?'<div style="font-size:11px;line-height:1.35;color:#a65b21;margin-top:5px;font-weight:500">Temperature requirements not met</div>':'')+'</div>')+
    (!canCycle?'':'<div class="slot-controls"><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="-1" '+(!canCycle?'disabled':'')+' aria-label="Previous '+labels[role]+'">‹</button><small>'+(current&&index>=0?(index+1)+' / '+count:'')+'</small><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="1" '+(!canCycle?'disabled':'')+' aria-label="Next '+labels[role]+'">›</button></div>')+'</div>';
  }).join('');
- byid('st-outfit').innerHTML='<div class="stylist-slots">'+slots+'</div>'+'<div style="margin:16px 4px 5px"><button type="button" data-st="record-wear" class="primary" style="width:100%;padding:13px 16px">'+(travelContext?'Add to date':'I’m wearing this')+'</button><button type="button" class="secondary" data-st="download-outfit" style="display:block;margin:8px auto 0;padding:7px 16px;font-size:12px">Download</button><p class="small" id="st-wear-confirmation" role="status" style="margin:8px 0 0;text-align:center"></p></div><div id="st-excluded" class="excluded-section-s"></div>';
+ byid('st-outfit').innerHTML='<div class="stylist-slots">'+slots+'</div>'+'<div style="margin:16px 4px 5px"><button type="button" data-st="record-wear" class="primary" style="width:100%;padding:13px 16px">'+(travelContext?'Add to date':'I’m wearing this')+'</button><button type="button" class="secondary" data-st="download-outfit" style="display:block;margin:8px auto 0;padding:7px 16px;font-size:12px">Save Image</button><p class="small" id="st-wear-confirmation" role="status" style="margin:8px 0 0;text-align:center"></p></div><div id="st-excluded" class="excluded-section-s"></div>';
  paintExclusions();
  const holder=byid('st-outfit');
  prepareOutfitSnapshot(holder.querySelector('[data-st="download-outfit"]'));
@@ -664,52 +664,95 @@ function results(){
   el.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY;if(Math.abs(dx)>35&&Math.abs(dx)>Math.abs(dy)*1.3)cycleSlot(el.dataset.swipeRole,dx<0?1:-1)},{passive:true});
  });
 }
+// Crop transparent or near-white margins before packing the actual wardrobe photos.
+function snapshotCrop(img){
+ const ratio=Math.min(1,700/Math.max(img.naturalWidth,img.naturalHeight));
+ const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(img.naturalWidth*ratio));cv.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+ const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(img,0,0,cv.width,cv.height);
+ const {data}=cx.getImageData(0,0,cv.width,cv.height);
+ let l=cv.width,t=cv.height,r=-1,b=-1;
+ for(let y=0;y<cv.height;y++)for(let x=0;x<cv.width;x++){const i=(y*cv.width+x)*4;if(data[i+3]>24&&Math.min(data[i],data[i+1],data[i+2])<242){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y);}}
+ if(r<l)return {img,sx:0,sy:0,sw:img.naturalWidth,sh:img.naturalHeight};
+ l=Math.max(0,l-3);t=Math.max(0,t-3);r=Math.min(cv.width-1,r+3);b=Math.min(cv.height-1,b+3);
+ return {img,sx:l*img.naturalWidth/cv.width,sy:t*img.naturalHeight/cv.height,sw:(r-l+1)*img.naturalWidth/cv.width,sh:(b-t+1)*img.naturalHeight/cv.height};
+}
+function packSnapshot(items,W,H){
+ const gap=18,margin=26,aw=W-2*margin,ah=H-2*margin;
+ // Several deterministic orderings, maximal free rectangles, and binary scale search.
+ const orders=[(a,b)=>b.area-a.area,(a,b)=>b.h-a.h,(a,b)=>b.w-a.w,(a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h)];
+ function trial(order,scale){
+  let free=[{x:0,y:0,w:aw+gap,h:ah+gap}],placed=[];
+  for(const it of order){
+   const w=it.w*scale+gap,h=it.h*scale+gap;
+   const fits=free.filter(f=>f.w>=w&&f.h>=h).sort((a,b)=>Math.min(a.w-w,a.h-h)-Math.min(b.w-w,b.h-h)||a.y-b.y||a.x-b.x);
+   if(!fits.length)return null;
+   const p={x:fits[0].x,y:fits[0].y,w,h,it};placed.push(p);
+   const next=[];
+   for(const f of free){
+    if(p.x>=f.x+f.w||p.x+w<=f.x||p.y>=f.y+f.h||p.y+h<=f.y){next.push(f);continue;}
+    if(p.x>f.x)next.push({x:f.x,y:f.y,w:p.x-f.x,h:f.h});
+    if(p.x+w<f.x+f.w)next.push({x:p.x+w,y:f.y,w:f.x+f.w-p.x-w,h:f.h});
+    if(p.y>f.y)next.push({x:f.x,y:f.y,w:f.w,h:p.y-f.y});
+    if(p.y+h<f.y+f.h)next.push({x:f.x,y:p.y+h,w:f.w,h:f.y+f.h-p.y-h});
+   }
+   free=next.filter((f,i)=>!next.some((g,j)=>i!==j&&g.x<=f.x&&g.y<=f.y&&g.x+g.w>=f.x+f.w&&g.y+g.h>=f.y+f.h&&(g.w>f.w||g.h>f.h||j<i)));
+  }
+  return placed;
+ }
+ let best=null,bestScale=0;
+ for(const cmp of orders){const order=[...items].sort(cmp);let lo=0,hi=3;for(let i=0;i<25;i++){const mid=(lo+hi)/2,p=trial(order,mid);if(p){lo=mid;if(mid>bestScale){bestScale=mid;best=p;}}else hi=mid;}}
+ if(!best)return [];
+ // Enlarge individual images into remaining space, maintaining proportions and clearance.
+ for(let pass=0;pass<3;pass++)for(const p of best){
+  const cx=p.x+(p.w-gap)/2,cy=p.y+(p.h-gap)/2;
+  let lo=1,hi=4;
+  for(let i=0;i<18;i++){const s=(lo+hi)/2,w=(p.w-gap)*s,h=(p.h-gap)*s,x=cx-w/2,y=cy-h/2;
+   const fits=x>=0&&y>=0&&x+w<=aw&&y+h<=ah&&!best.some(q=>q!==p&&x<q.x+q.w&&x+w+gap>q.x&&y<q.y+q.h&&y+h+gap>q.y);
+   if(fits)lo=s;else hi=s;
+  }
+  const w=(p.w-gap)*lo,h=(p.h-gap)*lo;p.x=cx-w/2;p.y=cy-h/2;p.w=w+gap;p.h=h+gap;
+ }
+ const usedW=Math.max(...best.map(p=>p.x+p.w-gap)),usedH=Math.max(...best.map(p=>p.y+p.h-gap));
+ const minX=Math.min(...best.map(p=>p.x)),minY=Math.min(...best.map(p=>p.y));
+ return best.map(p=>({...p,x:p.x+margin+(aw-usedW-minX)/2,y:p.y+margin+(ah-usedH-minY)/2,w:p.w-gap,h:p.h-gap}));
+}
 async function prepareOutfitSnapshot(button){
- const date=ST.date;
- button.disabled=true;button.textContent='Preparing…';
+ if(!button)return;
+ const date=ST.date;button.disabled=true;button.textContent='Preparing…';button.outfitSnapshot=null;
  const slots=structuredClone(currentTravelSlots);
- const labels=['Top / dress','Jacket','Pants / skirt','Shoes','Bag','Scarf','Gloves','Hat','Tights','Belt','Jewelry','Hair accessories'];
- const images=SLOT_ORDER.map(role=>{
+ const images=SLOT_ORDER.flatMap(role=>{
   const entry=slots.find(s=>s.role===role||(role==='top'&&s.role==='dress'));
-  return (entry?.codes||[]).map(code=>state.items.find(g=>g.item_code===code)).filter(Boolean).map(g=>({src:getimage(g),name:g.name}));
+  return (entry?.codes||[]).map(code=>state.items.find(g=>g.item_code===code)).filter(Boolean).map(g=>({src:getimage(g),name:g.name,role}));
  });
-
  try{
-  const loaded=await Promise.all(images.map(items=>Promise.all(items.map(({src,name})=>new Promise((resolve,reject)=>{
+  const loaded=await Promise.all(images.map(({src,name,role})=>new Promise((resolve,reject)=>{
    if(!src){reject(Error('Missing image: '+name));return}
-   const img=new Image();img.crossOrigin='anonymous';
-   img.onload=()=>resolve(img);img.onerror=()=>reject(Error('Could not load image: '+name));img.src=src;
-  })))));
+   const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{try{resolve({...snapshotCrop(img),role});}catch(e){reject(e);}};img.onerror=()=>reject(Error('Could not load image: '+name));img.src=src;
+  })));
+  if(!loaded.length)throw Error('No outfit items');
   const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1920;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image export unavailable');
-  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
-  const margin=32,gap=16,cols=3,w=(canvas.width-2*margin-2*gap)/3,h=(canvas.height-2*margin-3*gap)/4;
-  loaded.forEach((group,i)=>{
-   const x=margin+(i%cols)*(w+gap),y=margin+Math.floor(i/cols)*(h+gap);
-   ctx.fillStyle='#fafafa';ctx.fillRect(x,y,w,h);
-   ctx.strokeStyle='#dedede';ctx.lineWidth=1;ctx.strokeRect(x,y,w,h);
-   ctx.fillStyle='#333333';ctx.font='500 22px system-ui, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.fillText(labels[i],x+w/2,y+27);
-   const pad=16,iw=(w-2*pad-(Math.max(0,group.length-1)*8))/Math.max(1,group.length),ih=h-65;
-   group.forEach((img,j)=>{
-    const scale=Math.min(iw/img.naturalWidth,ih/img.naturalHeight);
-    const dw=img.naturalWidth*scale,dh=img.naturalHeight*scale;
-    ctx.drawImage(img,x+pad+j*(iw+8)+(iw-dw)/2,y+48+(ih-dh)/2,dw,dh);
-   });
-  });
-  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-  if(!blob)throw Error('Could not create image');
-  if(button.isConnected)button.outfitSnapshot={blob,date};
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+  const weights={top:1.15,jacket:1.2,pants:1.15,shoes:.85,bag:.8,scarf:.65,gloves:.55,hat:.65,tights:.65,belt:.58,jewelry:.48,'hair accessories':.48};
+  const items=loaded.map(it=>{const size=550*(weights[it.role]||.72),s=size/Math.max(it.sw,it.sh);const w=it.sw*s,h=it.sh*s;return {...it,w,h,area:w*h};});
+  const packed=packSnapshot(items,canvas.width,canvas.height);if(packed.length!==items.length)throw Error('Could not arrange outfit');
+  for(const p of packed){const it=p.it;ctx.drawImage(it.img,it.sx,it.sy,it.sw,it.sh,p.x,p.y,p.w,p.h);}
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('Could not create image');
+  const file=new File([blob],'Outfit '+date+'.png',{type:'image/png'});
+  if(button.isConnected)button.outfitSnapshot={blob,date,file};
  }catch(e){button.outfitSnapshotError=e.message;}
- finally{if(button.isConnected){button.disabled=false;button.textContent='Download';}}
+ finally{if(button.isConnected){button.disabled=false;button.textContent='Save Image';}}
 }
-function downloadOutfitSnapshot(button){
- const status=byid('st-wear-confirmation');
- const snapshot=button.outfitSnapshot;
- if(!snapshot){if(status)status.textContent='Download failed: '+(button.outfitSnapshotError||'Image not ready')+'. Preparing again…';prepareOutfitSnapshot(button);return;}
+async function downloadOutfitSnapshot(button){
+ const status=byid('st-wear-confirmation'),snapshot=button.outfitSnapshot;
+ if(!snapshot){if(status)status.textContent='Image not ready: '+(button.outfitSnapshotError||'Please try again');prepareOutfitSnapshot(button);return;}
+ if(navigator.share&&navigator.canShare?.({files:[snapshot.file]})){
+  try{await navigator.share({files:[snapshot.file]});if(status)status.textContent='';}
+  catch(e){if(e.name!=='AbortError'&&status)status.textContent='Could not share image. Please try again.';}
+  return;
+ }
  const url=URL.createObjectURL(snapshot.blob),link=document.createElement('a');
- link.href=url;link.download='outfit-'+snapshot.date+'.png';document.body.appendChild(link);link.click();link.remove();
- setTimeout(()=>URL.revokeObjectURL(url),60000);
+ link.href=url;link.download=snapshot.file.name;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  if(status)status.textContent='Outfit download requested.';
 }
 function cycleSlot(role,step){
