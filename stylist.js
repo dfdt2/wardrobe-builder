@@ -473,14 +473,14 @@ function queueOutfitJob(key){
    if(!value.done){
     const count=job.groups?.[0]?.variants.length||0;
     if(count>job.paintedCount&&(!job.paintedCount||performance.now()-job.lastPaint>=300)){
-     job.paintedCount=count;job.lastPaint=performance.now();if(state.page==='stylist')results();
+     job.paintedCount=count;job.lastPaint=performance.now();if(state.page==='stylist')results(true);
     }
     if(outfitJob===job)job.timer=setTimeout(step,0);return;
    }
    if(outfitJob!==job||outfitKey()!==key||state.items!==job.items||state.pairs!==job.pairs)return;
    outfitPoolCache={key,items:job.items,pairs:job.pairs,groups:value.value};
    outfitJob=null;
-   if(state.page==='stylist')results();
+   if(state.page==='stylist')results(true);
   }catch(error){
    if(outfitJob!==job)return;
    outfitJob=null;
@@ -601,7 +601,7 @@ function emptyReason(){
  if(!combos)return 'No approved top + bottom + shoe combinations meet the selected activity tags. Check that cloud decisions have finished loading.'+context;
  return combos+' approved complete combinations meet your activity tags, but none pass the remaining temperature/layer requirements.'+context+' The ±'+comfortTolerance()+'°F comfort constraint is still enforced.';
 }
-function results(){
+function results(progressive=false){
  if(!byid('st-outfit'))return;
  updateRainNotice();
  paintExclusions();
@@ -664,6 +664,28 @@ function results(){
    (current?'<div class="garment-wrap-s">'+((current.flagged===true||current.layerBase?.flagged===true||current.layerOuter?.flagged===true)?'<span class="stylist-flag-badge" aria-label="Flagged garment" title="Flagged">!</span>':'')+'<button type="button" class="exclude-garment-s" data-st="'+(current.layerBase?'exclude-pair':'exclude-item')+'" data-item-code="'+E(current.item_code)+'" aria-label="Remove '+E(current.name)+' from outfit choices" title="Remove for this outfit">×</button><button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(primaryGarment(current).item_code)+'" aria-label="View '+E(primaryGarment(current).name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y">'+(current.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" '+(current.layerBase.category==='Dresses'?'style="z-index:3" ':'')+'src="'+E(getimage(current.layerBase))+'" alt="'+E(current.layerBase.name)+'"><img draggable="false" class="layer-outer-s" '+(current.layerBase.category==='Dresses'?'style="z-index:1" ':'')+'src="'+E(getimage(current.layerOuter))+'" alt="'+E(current.layerOuter.name)+'"></div>':'<img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'">')+(current.layerBase?'':'<div class="name">'+E(current.name)+'</div>')+'</button>'+'</div>':'<div class="slot-empty">No '+(role==='bag'?'bag':role==='outer'?'jacket':labels[role].toLowerCase())+(role==='outer'&&noOuterWarning?'<div style="font-size:11px;line-height:1.35;color:#a65b21;margin-top:5px;font-weight:500">Temperature requirements not met</div>':'')+'</div>')+
    (!canCycle?'':'<div class="slot-controls"><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="-1" '+(!canCycle?'disabled':'')+' aria-label="Previous '+labels[role]+'">‹</button><small>'+(current&&index>=0?(index+1)+' / '+count:'')+'</small><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="1" '+(!canCycle?'disabled':'')+' aria-label="Next '+labels[role]+'">›</button></div>')+'</div>';
  }).join('');
+ // During background generation, retain the live garment nodes and snapshot button.
+ // Only the carousel controls need to change when new alternatives arrive.
+ const liveGrid=byid('st-outfit').querySelector('.stylist-slots');
+ if(progressive&&liveGrid){
+  const template=document.createElement('template');
+  template.innerHTML=slots;
+  const incoming=[...template.content.children],existing=[...liveGrid.children];
+  if(incoming.length===existing.length&&incoming.every((next,i)=>{
+   const old=existing[i];
+   return next.className===old.className&&next.dataset.swipeRole===old.dataset.swipeRole&&
+    [...next.children].filter(el=>!el.classList.contains('slot-controls')).map(el=>el.outerHTML).join('')===
+    [...old.children].filter(el=>!el.classList.contains('slot-controls')).map(el=>el.outerHTML).join('');
+  })){
+   incoming.forEach((next,i)=>{
+    const old=existing[i],before=old.querySelector('.slot-controls'),after=next.querySelector('.slot-controls');
+    if(before&&after){if(before.outerHTML!==after.outerHTML)before.replaceWith(after);}
+    else if(after)old.append(after);
+    else if(before)before.remove();
+   });
+   return;
+  }
+ }
  byid('st-outfit').innerHTML='<div class="stylist-slots">'+slots+'</div>'+'<div style="margin:16px 4px 5px"><button type="button" data-st="record-wear" class="primary" style="width:100%;padding:13px 16px">'+(travelContext?'Add to date':'I’m wearing this')+'</button><button type="button" class="secondary" data-st="download-outfit" style="display:block;margin:8px auto 0;padding:7px 16px;font-size:12px">Save Image</button><p class="small" id="st-wear-confirmation" role="status" style="margin:8px 0 0;text-align:center"></p></div><div id="st-excluded" class="excluded-section-s"></div>';
  paintExclusions();
  const holder=byid('st-outfit');
