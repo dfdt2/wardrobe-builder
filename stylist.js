@@ -416,17 +416,18 @@ function* buildUncached(){
  const firstCompletion=yield* findCompletion(null,null);
  if(!firstCompletion)return [];
  add(firstCompletion);
+ yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
  for(const role of roles){
   for(const item of allOptions[role]){
    const code=optionCode(item);
    if(role==='bottom'&&code===NONE)continue;
    add(yield* findCompletion(role,code));
-   yield null;
+   yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
   }
  }
  for(const top of layered.filter(g=>g.layerBase?.category==='Dresses'))for(const jacket of allOptions.outer){
   if(jacket&&!validatedPair(top,jacket))continue;
-  add(yield* findCompletion('outer',optionCode(jacket),top.item_code));yield null;
+  add(yield* findCompletion('outer',optionCode(jacket),top.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
  }
  variants.sort((a,b)=>outfitOrderKey(a)-outfitOrderKey(b));
  return variants.length?[{id:'all-outfits',variants}]:[];
@@ -452,22 +453,30 @@ function stopOutfitJob(){
  outfitJob=null;
 }
 function queueOutfitJob(key){
- if(outfitJob?.key===key&&outfitJob.items===state.items&&outfitJob.pairs===state.pairs){showOutfitLoading();return;}
+ if(outfitJob?.key===key&&outfitJob.items===state.items&&outfitJob.pairs===state.pairs)return;
  stopOutfitJob();
  const token=outfitJobToken;
- const job={token,key,items:state.items,pairs:state.pairs,iterator:buildUncached(),timer:null};
+ const job={token,key,items:state.items,pairs:state.pairs,iterator:buildUncached(),timer:null,groups:null,lastPaint:0,paintedCount:0};
  outfitJob=job;
  showOutfitLoading();
  function step(){
   if(outfitJob!==job||token!==outfitJobToken)return;
   try{
+   if(outfitKey()!==key||state.items!==job.items||state.pairs!==job.pairs){stopOutfitJob();return;}
    const deadline=performance.now()+7;
    let value;
    do{
     value=job.iterator.next();
     if(value.done)break;
+    if(value.value?.groups){job.groups=value.value.groups;if(!job.paintedCount)break;}
    }while(performance.now()<deadline);
-   if(!value.done){job.timer=setTimeout(step,0);return}
+   if(!value.done){
+    const count=job.groups?.[0]?.variants.length||0;
+    if(count>job.paintedCount&&(!job.paintedCount||performance.now()-job.lastPaint>=300)){
+     job.paintedCount=count;job.lastPaint=performance.now();if(state.page==='stylist')results();
+    }
+    if(outfitJob===job)job.timer=setTimeout(step,0);return;
+   }
    if(outfitJob!==job||outfitKey()!==key||state.items!==job.items||state.pairs!==job.pairs)return;
    outfitPoolCache={key,items:job.items,pairs:job.pairs,groups:value.value};
    outfitJob=null;
@@ -486,7 +495,7 @@ function build(){
  const key=outfitKey();
  if(outfitPoolCache&&outfitPoolCache.key===key&&outfitPoolCache.items===state.items&&outfitPoolCache.pairs===state.pairs)return visibleOutfitGroups(outfitPoolCache.groups);
  queueOutfitJob(key);
- return null;
+ return outfitJob?.groups?visibleOutfitGroups(outfitJob.groups):null;
 }
 // Per-page randomized garment ordering: stable until refresh, independent of weather score.
 // Using garment identities rather than array indices avoids reordering during UI rerenders.
@@ -603,6 +612,7 @@ function results(){
  byid('st-count').textContent='';
  ST.cluster=Math.min(ST.cluster,Math.max(0,groups.length-1));
  const g=groups[ST.cluster];
+ if(!g&&outfitJob){showOutfitLoading();return;}
  if(!g){
   currentOutfitCodes=[];
   byid('st-outfit').innerHTML='<div class="empty-s">No matching outfits.<p style="margin-top:10px">'+E(emptyReason())+'</p></div>';
@@ -638,6 +648,7 @@ function results(){
  const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
   const coreWarmth=displayedGarments.filter(g=>['top','dress','bottom','shoe'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
   byid('st-count').textContent='Outfit comfort: '+(75-fullWarmth).toFixed(1)+'–'+(75-coreWarmth).toFixed(1)+'°F';
+  if(outfitJob)byid('st-count').textContent+=' · Finding more outfits…';
   byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the 75°F comfort target; only the lower temperature is used for outfit eligibility.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
  const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&!ST.activities.every(a=>a.type==='Home')&&(()=>{const temps=outdoorScheduleHours().map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
