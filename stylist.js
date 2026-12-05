@@ -287,7 +287,7 @@ function* buildUncached(){
  // Shuffle each garment role independently before DFS. Otherwise the
  // representative completion for every item is biased to the first garments
  // in database order even when the final combinations are shuffled.
- for(const role of roles)allOptions[role].sort((a,b)=>garmentOrderKey(role,a?.item_code||NONE)-garmentOrderKey(role,b?.item_code||NONE));
+ for(const role of roles)allOptions[role].sort((a,b)=>compareRoleGarments(role,a,b));
  const optionCode=item=>item?.item_code||NONE;
  const validityCache=new Map();
 
@@ -507,7 +507,10 @@ function garmentOrderKey(role,code){
  const key=role+'::'+code;
  let hash=(2166136261^outfitOrderSeed)>>>0;
  for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619)>>>0;
- return hash;
+ // Avalanche the hash so shared category/code prefixes do not cluster ties.
+ hash=Math.imul(hash^(hash>>>16),0x85ebca6b)>>>0;
+ hash=Math.imul(hash^(hash>>>13),0xc2b2ae35)>>>0;
+ return (hash^(hash>>>16))>>>0;
 }
 function primaryGarment(item){
  if(!item?.layerBase)return item;
