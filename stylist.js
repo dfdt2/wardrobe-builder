@@ -16,6 +16,11 @@ const ACTIVITY_DEFAULT_TIMES={
  Home:[18,24],Party:[20,24],Dressy:[20,24],
  Sport:[9,20],Specialty:[9,21]
 };
+const INSIDE_KEY='wardrobe-stylist-inside-only';
+let insidePreferences={};
+try{insidePreferences=JSON.parse(localStorage.getItem(INSIDE_KEY)||'{}')||{}}catch(e){}
+const insideOnly=a=>typeof insidePreferences[a.type]==='boolean'?insidePreferences[a.type]:a.type==='Home';
+function setInsideOnly(type,value){insidePreferences[type]=value;try{localStorage.setItem(INSIDE_KEY,JSON.stringify(insidePreferences))}catch(e){}}
 const todayStartHour=()=>new Date().getHours();
 function applyTodayStart(a){
  if(a.timeCustomized)return;
@@ -118,7 +123,7 @@ function walkingUnitsValue(steps,unit){
 }
 function schedule(){const slot=byid('st-activities');if(!slot)return;ST.activities.forEach(applyTodayStart);slot.innerHTML=ST.activities.map((a,i)=>{
  const steps=walkingSteps(a),unit=['steps','miles','minutes'].includes(a.walkingUnit)?a.walkingUnit:'steps';
- return `<div class="activity-s"><select aria-label="Activity ${i+1}" data-st-activity="${i}" data-key="type">${options(a.type,TYPES)}</select><div class="time-slider-s"><div class="range-labels-s"><span data-time="start">${time(a.start)}</span><span data-time="end">${time(a.end)}</span></div><div class="time-range-track" data-time-range="${i}" style="--start:${a.start/24*100}%;--end:${a.end/24*100}%"><div class="time-range-fill"></div><button type="button" class="time-range-handle start" data-range-handle="start" role="slider" aria-label="Start time" aria-valuemin="0" aria-valuemax="${a.end-1}" aria-valuenow="${a.start}" aria-valuetext="${time(a.start)}" style="left:${a.start/24*100}%"></button><button type="button" class="time-range-handle end" data-range-handle="end" role="slider" aria-label="End time" aria-valuemin="${a.start+1}" aria-valuemax="24" aria-valuenow="${a.end}" aria-valuetext="${time(a.end)}" style="left:${a.end/24*100}%"></button></div></div><details class="walking-steps-s" style="grid-column:1/-1;margin:3px 0 6px"><summary style="cursor:pointer;font-size:12px;color:#777">Walking distance<span data-walk-summary="${i}">${steps?' · '+steps.toLocaleString()+' steps':''}</span></summary><div style="display:flex;align-items:center;gap:8px;margin-top:9px"><input aria-label="Walking distance for activity ${i+1}" type="number" min="0" step="${unit==='miles'?'any':'1'}" data-st-walking="${i}" value="${E(walkingUnitsValue(steps,unit))}" placeholder="Any" style="width:115px;min-width:0;padding:8px;border:1px solid #ddd;border-radius:8px"><select aria-label="Walking distance unit for activity ${i+1}" data-st-walk-unit="${i}" style="width:110px;padding:8px;border:1px solid #ddd;border-radius:8px">${options(unit,['steps','miles','minutes'])}</select></div></details><button class="tiny remove-s" data-st="remove" data-index="${i}" aria-label="Remove activity">×</button></div>`;
+ return `<div class="activity-s"><select aria-label="Activity ${i+1}" data-st-activity="${i}" data-key="type">${options(a.type,TYPES)}</select><div class="time-slider-s"><div class="range-labels-s"><span data-time="start">${time(a.start)}</span><span data-time="end">${time(a.end)}</span></div><div class="time-range-track" data-time-range="${i}" style="--start:${a.start/24*100}%;--end:${a.end/24*100}%"><div class="time-range-fill"></div><button type="button" class="time-range-handle start" data-range-handle="start" role="slider" aria-label="Start time" aria-valuemin="0" aria-valuemax="${a.end-1}" aria-valuenow="${a.start}" aria-valuetext="${time(a.start)}" style="left:${a.start/24*100}%"></button><button type="button" class="time-range-handle end" data-range-handle="end" role="slider" aria-label="End time" aria-valuemin="${a.start+1}" aria-valuemax="24" aria-valuenow="${a.end}" aria-valuetext="${time(a.end)}" style="left:${a.end/24*100}%"></button></div></div><details class="walking-steps-s" style="grid-column:1/-1;margin:3px 0 6px"><summary style="cursor:pointer;font-size:12px;color:#777">Walking distance<span data-walk-summary="${i}">${steps?' · '+steps.toLocaleString()+' steps':''}</span></summary><div style="display:flex;align-items:center;gap:8px;margin-top:9px"><input aria-label="Walking distance for activity ${i+1}" type="number" min="0" step="${unit==='miles'?'any':'1'}" data-st-walking="${i}" value="${E(walkingUnitsValue(steps,unit))}" placeholder="Any" style="width:115px;min-width:0;padding:8px;border:1px solid #ddd;border-radius:8px"><select aria-label="Walking distance unit for activity ${i+1}" data-st-walk-unit="${i}" style="width:110px;padding:8px;border:1px solid #ddd;border-radius:8px">${options(unit,['steps','miles','minutes'])}</select></div></details><label style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;font-size:12px;margin:2px 0 6px">Inside only <select aria-label="Inside only for activity ${i+1}" data-st-inside="${i}" style="width:auto;padding:4px 8px"><option value="off" ${insideOnly(a)?'':'selected'}>Off</option><option value="on" ${insideOnly(a)?'selected':''}>On</option></select></label><button class="tiny remove-s" data-st="remove" data-index="${i}" aria-label="Remove activity">×</button></div>`;
  }).join('');}
 function setWalkingInput(el){
  const i=Number(el.dataset.stWalking),a=ST.activities[i];if(!a)return;
@@ -173,7 +178,15 @@ function layeredComfortError(temp,base,coat=null,scarf=null,gloves=null,hat=null
  return best;
 }
 function scheduleHours(){const out=new Set();for(const a of ST.activities)for(let h=a.start;h<a.end;h++)out.add(h);return [...out].sort((a,b)=>a-b)}
-function outdoorScheduleHours(){return scheduleHours().filter(h=>ST.activities.some(a=>a.type!=='Home'&&h>=a.start&&h<a.end));}
+function scheduledTemperatures(){
+ const month=Number(ST.date.slice(5,7));
+ const indoorTemp=month===12||month<=2?65:month>=6&&month<=8?75:70;
+ return scheduleHours().flatMap(h=>{
+  const activities=ST.activities.filter(a=>h>=a.start&&h<a.end);
+  return [...(activities.some(insideOnly)?[indoorTemp]:[]),...(activities.some(a=>!insideOnly(a))?[ST.weather?.[h]?.temp]:[])];
+ }).filter(Number.isFinite);
+}
+function outdoorScheduleHours(){return scheduleHours().filter(h=>ST.activities.some(a=>!insideOnly(a)&&h>=a.start&&h<a.end));}
 // Weather codes 51 (slight drizzle) and 45/48 (fog) are allowed;
 // moderate/dense drizzle, rain, freezing precipitation and storms are not.
 function rainBeyondMist(w){
@@ -236,13 +249,8 @@ function invalidateOutfitPool(){outfitPoolCache=null;stopOutfitJob();}
 function* buildUncached(){
  const noShoe=false,noOuter=false,noBag=false;
  const homeOnly=ST.activities.length>0&&ST.activities.every(a=>a.type==='Home');
- const month=Number(ST.date.slice(5,7));
- const indoorTemp=month===12||month<=2?65:month>=6&&month<=8?75:70;
- const hours=scheduleHours();
- const temperatures=hours.map(h=>{
-  const activities=ST.activities.filter(a=>h>=a.start&&h<a.end);
-  return activities.length&&activities.every(a=>a.type==='Home')?indoorTemp:ST.weather?.[h]?.temp;
- }).filter(Number.isFinite);
+ const temperatures=scheduledTemperatures();
+ const allInside=ST.activities.every(insideOnly);
  const coldest=temperatures.length?Math.min(...temperatures):null;
 
  const accessoryThresholds={hat:40,scarf:60,gloves:50};
@@ -261,7 +269,7 @@ function* buildUncached(){
   if(!role||ST.activities.some(a=>!hasOccasion(garment,a.type)))continue;
   if(excludeShorts&&garment.subcategory==='Shorts')continue;
   if(excludeRainSensitive&&rainSensitiveGarment(garment))continue;
-  if(['hat','scarf','gloves'].includes(role)&&(homeOnly||coldest===null||coldest>=accessoryThresholds[role]))continue;
+  if(['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
   if(role==='shoe'){
    if(excludeOpenToe&&['sandals','sandal heels'].includes(String(garment.subcategory||'').trim().toLowerCase()))continue;
    if(requiredWalkingSteps>0&&(shoeComfortSteps(garment)===null||shoeComfortSteps(garment)<requiredWalkingSteps))continue;
@@ -326,7 +334,7 @@ function* buildUncached(){
    // Skip an entire top or bottom branch when even the warmest eligible
    // remaining garments cannot make it warm enough. Especially important
    // for broad activity tags such as Date.
-   if(index>=1&&index<=2&&!homeOnly&&!noOuter&&coldLimit!==null){
+   if(index>=1&&index<=2&&!noOuter&&coldLimit!==null){
     const current=[picked.top,picked.bottom].filter(Boolean).reduce((sum,g)=>sum+warmth(g),0);
     const remaining=(index===1?roleWarmthMax.bottom:0)+roleWarmthMax.shoe+
       roleWarmthMax.outer+roleWarmthMax.scarf+roleWarmthMax.gloves+roleWarmthMax.hat+roleWarmthMax.tights;
@@ -337,7 +345,7 @@ function* buildUncached(){
    // Date-activity searches over coats, scarves, hats, gloves, and bags.
    // For each future optional role, assume the warmest possible garment;
    // hence the bound is conservative and cannot reject a valid completion.
-   if(index>=3&&index<=8&&!homeOnly&&!noOuter&&coldLimit!==null){
+   if(index>=3&&index<=8&&!noOuter&&coldLimit!==null){
     const baseWarmth=[picked.top,picked.bottom,picked.shoe].filter(Boolean).reduce((sum,g)=>sum+warmth(g),0);
     const extraWarmth=['outer','scarf','gloves','hat','tights'].reduce((sum,role)=>{
      const roleIndex=roles.indexOf(role);
@@ -358,7 +366,7 @@ function* buildUncached(){
     // Match all selected insulating garments to the coldest scheduled temperature.
     const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
     const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75)]:[];
-    if(!homeOnly&&!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
+    if(!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
     const score=Math.max(0,100-Math.round((errors.length?errors.reduce((sum,e)=>sum+e,0)/errors.length:0)*4));
     return {garments:selected.filter(Boolean).slice(),score,layer:coat||null};
    }
@@ -556,7 +564,7 @@ function removeFromOutfits(code){if(!code||code===NONE)return;excludedItemCodes.
 function restoreExcluded(){excludedItemCodes.clear();excludedLayerPairs.clear();results();}
 function removeLayerPair(code){excludedLayerPairs.add(code);lockedRoles.delete('top');delete slotSelection.top;results();}
 function paintExclusions(){const slot=byid('st-excluded');if(slot){const items=excludedItems();slot.innerHTML=(items.length||excludedLayerPairs.size)?'<div class="excluded-title-s">Removed for this outfit ('+items.length+')</div><div class="excluded-items-s">'+[...items.map(g=>'<button type="button" class="excluded-chip-s" data-st="restore-one" data-item-code="'+E(g.item_code)+'" aria-label="Restore '+E(g.name)+'">'+E(g.name)+' <span aria-hidden="true">↩</span></button>'),...[...excludedLayerPairs].map(code=>'<button type="button" class="excluded-chip-s" data-st="restore-pair" data-pair-code="'+E(code)+'">'+E(code.replace('layer:','').replace('+',' + '))+' ↩</button>')].join('')+'</div><button type="button" class="random-outfit-s" data-st="restore-excluded" style="margin-top:10px">Restore removed items</button>':'';}}
-function conditionsKey(){return JSON.stringify({activities:ST.activities.map(a=>[a.type,a.start,a.end,walkingSteps(a)]),source:travelSource,codes:travelSource?window.travelCodes?.(travelSource):null,date:ST.date,location:ST.location,weather:ST.weather});}
+function conditionsKey(){return JSON.stringify({activities:ST.activities.map(a=>[a.type,a.start,a.end,walkingSteps(a),insideOnly(a)]),source:travelSource,codes:travelSource?window.travelCodes?.(travelSource):null,date:ST.date,location:ST.location,weather:ST.weather});}
 function garmentFor(v,role){return v.garments.find(x=>roleOf(x)===role||(role==='top'&&group(x.category)==='dress'))||null}
 function itemCode(v,role){return garmentFor(v,role)?.item_code||''}
 function selectedCode(v,role){return itemCode(v,role)||(OPTIONAL_ROLES.has(role)?NONE:'')}
@@ -599,7 +607,7 @@ function emptyReason(){
  const basePairs=tops.flatMap(t=>bottoms.filter(b=>pair(t,b)).map(b=>[t,b]));
  const combos=basePairs.reduce((n,[t,b])=>n+shoes.filter(sh=>compatibleSet([t,b,sh])).length,0);
  const hours=scheduleHours();
- const temperatures=hours.map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);
+ const temperatures=scheduledTemperatures();
  const context=temperatures.length?' Scheduled minimum: '+Math.round(Math.min(...temperatures))+'°F.':' Weather data unavailable for the selected hours.';
  if(!combos)return 'No approved top + bottom + shoe combinations meet the selected activity tags. Check that cloud decisions have finished loading.'+context;
  return combos+' approved complete combinations meet your activity tags, but none pass the remaining temperature/layer requirements.'+context+' The ±'+comfortTolerance()+'°F comfort constraint is still enforced.';
@@ -654,7 +662,7 @@ function results(progressive=false){
   if(outfitJob)byid('st-count').textContent+=' · Finding more outfits…';
   byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the 75°F comfort target; only the lower temperature is used for outfit eligibility.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
- const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&!ST.activities.every(a=>a.type==='Home')&&(()=>{const temps=outdoorScheduleHours().map(h=>ST.weather?.[h]?.temp).filter(Number.isFinite);return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
+ const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
  const slots=SLOT_ORDER.map(role=>{
   const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=garmentFor(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
   if(OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
@@ -912,8 +920,8 @@ window.leaveTravelStylist=function(){
 };
 window.renderStylist=function(m){if(!ST.dateManual)ST.date=defaultDate();setTitle("Stylist");m.innerHTML=body();schedule();forecast();results();syncActivityLocation();window.ensureTravelTrips?.().then(()=>{const el=byid('st-travel-source');if(!el)return;el.innerHTML='<option value="">Full wardrobe</option>'+(window.travelTrips?.()||[]).map(t=>'<option value="'+E(t.id)+'">'+E(t.name)+'</option>').join('');el.value=travelSource;}).catch(()=>{})};
 document.addEventListener('click',e=>{if(suppressAnchorClick){suppressAnchorClick=false;e.preventDefault();e.stopImmediatePropagation()}},true);
-document.addEventListener('click',e=>{if(state.page!=='stylist')return;const b=e.target.closest('[data-st]');if(!b)return;const act=b.dataset.st;if(act==='open-item'){const code=b.dataset.itemCode,role=b.closest('[data-swipe-role]')?.dataset.swipeRole;if(detailTapTimer&&detailTapCode===code){clearTimeout(detailTapTimer);detailTapTimer=null;detailTapCode=null;if(role)toggleLock(role);}else{if(detailTapTimer)clearTimeout(detailTapTimer);detailTapCode=code;detailTapTimer=setTimeout(()=>{detailTapTimer=null;detailTapCode=null;openItemDetail(code,'stylist','matches')},320);}return}if(act==='toggle-lock'){toggleLock(b.dataset.role);return}if(act==='exclude-item'){removeFromOutfits(b.dataset.itemCode);return}if(act==='exclude-pair'){removeLayerPair(b.dataset.itemCode);return}if(act==='restore-pair'){excludedLayerPairs.delete(b.dataset.pairCode);results();return}if(act==='restore-excluded'){restoreExcluded();return}if(act==='restore-one'){excludedItemCodes.delete(b.dataset.itemCode);results();return}if(act==='travel-back'){nav('travel');return}if(act==='download-outfit'){downloadOutfitSnapshot(b);return}if(act==='record-wear'){if(travelContext){window.saveTravelOutfit(travelContext,structuredClone(ST.activities),structuredClone(currentTravelSlots));return}const list=currentOutfitCodes.map(code=>state.items.find(x=>x.item_code===code)).filter(Boolean);if(!list.length)return;for(const x of list)x.wear_count=Math.max(0,Number(x.wear_count)||0)+1;persist();const message=byid('st-wear-confirmation');if(message)message.textContent='Recorded +1 wear for '+list.length+' items.';return}if(act==='random-anchor'){randomAnchor();return}if(act==='clear-locks'){clearAllLocks();results();return} if(act==='cycle-slot'){cycleSlot(b.dataset.role,Number(b.dataset.step));return}if(act==='set-anchor'){toggleLock(b.dataset.role);return}if(act==='choose-location'){chooseLocation(Number(b.dataset.index));return}if(act==='detect'){detect(true);return}if(act==='search')searchLocation();if(act==='add'){ST.activities.push(defaultActivity('Daily'));schedule();syncActivityLocation();forecast();results()}if(act==='remove'){if(ST.activities.length>1){ST.activities.splice(+b.dataset.index,1);schedule();syncActivityLocation();forecast();results()}}if(act==='vibe'){ST.vibe=b.dataset.vibe;ST.cluster=0;ST.variant=0;schedule();results()}if(act==='family'){ST.cluster=+b.dataset.index;ST.variant=0;slotSelection={};lastClusterKey='';results()}if(act==='previous'||act==='next'){const g=build()?.[ST.cluster];if(g)ST.variant=(ST.variant+(act==='next'?1:-1)+g.variants.length)%g.variants.length;results()}});
-document.addEventListener('change',e=>{if(state.page!=='stylist')return;const el=e.target;if(el.id==='st-travel-source'){travelSource=el.value;clearAllLocks();excludedItemCodes.clear();excludedLayerPairs.clear();invalidateOutfitPool();results();return}if(el.id==='st-date'){ST.date=el.value||defaultDate();ST.dateManual=true;ST.activities.forEach(a=>{if(!a.timeCustomized){const [start,end]=ACTIVITY_DEFAULT_TIMES[a.type]||[9,17];a.start=start;a.end=end;}});schedule();const label=byid('st-date-label');if(label)label.textContent=dateLabel(ST.date);ST.weatherKey='';getWeather()}if(el.dataset.stWalkUnit!=null){
+document.addEventListener('click',e=>{if(state.page!=='stylist')return;const b=e.target.closest('[data-st]');if(!b)return;const act=b.dataset.st;if(act==='open-item'){const code=b.dataset.itemCode,role=b.closest('[data-swipe-role]')?.dataset.swipeRole;if(detailTapTimer&&detailTapCode===code){clearTimeout(detailTapTimer);detailTapTimer=null;detailTapCode=null;if(role)toggleLock(role);}else{if(detailTapTimer)clearTimeout(detailTapTimer);detailTapCode=code;detailTapTimer=setTimeout(()=>{detailTapTimer=null;detailTapCode=null;openItemDetail(code,'stylist','matches')},320);}return}if(act==='toggle-lock'){toggleLock(b.dataset.role);return}if(act==='exclude-item'){removeFromOutfits(b.dataset.itemCode);return}if(act==='exclude-pair'){removeLayerPair(b.dataset.itemCode);return}if(act==='restore-pair'){excludedLayerPairs.delete(b.dataset.pairCode);results();return}if(act==='restore-excluded'){restoreExcluded();return}if(act==='restore-one'){excludedItemCodes.delete(b.dataset.itemCode);results();return}if(act==='travel-back'){nav('travel');return}if(act==='download-outfit'){downloadOutfitSnapshot(b);return}if(act==='record-wear'){if(travelContext){window.saveTravelOutfit(travelContext,ST.activities.map(a=>({...a,insideOnly:insideOnly(a)})),structuredClone(currentTravelSlots));return}const list=currentOutfitCodes.map(code=>state.items.find(x=>x.item_code===code)).filter(Boolean);if(!list.length)return;for(const x of list)x.wear_count=Math.max(0,Number(x.wear_count)||0)+1;persist();const message=byid('st-wear-confirmation');if(message)message.textContent='Recorded +1 wear for '+list.length+' items.';return}if(act==='random-anchor'){randomAnchor();return}if(act==='clear-locks'){clearAllLocks();results();return} if(act==='cycle-slot'){cycleSlot(b.dataset.role,Number(b.dataset.step));return}if(act==='set-anchor'){toggleLock(b.dataset.role);return}if(act==='choose-location'){chooseLocation(Number(b.dataset.index));return}if(act==='detect'){detect(true);return}if(act==='search')searchLocation();if(act==='add'){ST.activities.push(defaultActivity('Daily'));schedule();syncActivityLocation();forecast();results()}if(act==='remove'){if(ST.activities.length>1){ST.activities.splice(+b.dataset.index,1);schedule();syncActivityLocation();forecast();results()}}if(act==='vibe'){ST.vibe=b.dataset.vibe;ST.cluster=0;ST.variant=0;schedule();results()}if(act==='family'){ST.cluster=+b.dataset.index;ST.variant=0;slotSelection={};lastClusterKey='';results()}if(act==='previous'||act==='next'){const g=build()?.[ST.cluster];if(g)ST.variant=(ST.variant+(act==='next'?1:-1)+g.variants.length)%g.variants.length;results()}});
+document.addEventListener('change',e=>{if(state.page!=='stylist')return;const el=e.target;if(el.id==='st-travel-source'){travelSource=el.value;clearAllLocks();excludedItemCodes.clear();excludedLayerPairs.clear();invalidateOutfitPool();results();return}if(el.id==='st-date'){ST.date=el.value||defaultDate();ST.dateManual=true;ST.activities.forEach(a=>{if(!a.timeCustomized){const [start,end]=ACTIVITY_DEFAULT_TIMES[a.type]||[9,17];a.start=start;a.end=end;}});schedule();const label=byid('st-date-label');if(label)label.textContent=dateLabel(ST.date);ST.weatherKey='';getWeather()}if(el.dataset.stInside!=null){const a=ST.activities[+el.dataset.stInside];if(a){setInsideOnly(a.type,el.value==='on');schedule();results();}return}if(el.dataset.stWalkUnit!=null){
  const i=+el.dataset.stWalkUnit,a=ST.activities[i];if(!a)return;
  const steps=walkingSteps(a);a.walkingUnit=el.value;
  const input=el.closest('.walking-steps-s')?.querySelector('[data-st-walking]');
