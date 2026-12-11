@@ -37,7 +37,7 @@ const iso=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1)
 const defaultDate=()=>{const d=new Date();if(d.getHours()>=21)d.setDate(d.getDate()+1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 const dateLabel=v=>{const d=new Date();d.setDate(d.getDate()+1);const tomorrow=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');return v===iso()?'Today':v===tomorrow?'Tomorrow':new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})};
 let currentOutfitCodes=[],currentTravelSlots=[],travelContext=null,travelSource='',normalSession=null;
-function comfortTolerance(){return travelSource?2:window.wardrobeStylistRules.tolerance;}
+function comfortTolerance(){return requirements().length?5:travelSource?2:window.wardrobeStylistRules.tolerance;}
 // Northern Hemisphere astronomical season boundaries (calendar-day approximation).
 function outfitSeason(date){
  const day=Number(date.slice(5,7))*100+Number(date.slice(8,10));
@@ -47,13 +47,41 @@ function hasOutfitSeason(garment,season){return (Array.isArray(garment.seasons)?
 const sourceItems=()=>{
  const season=outfitSeason(ST.date);
  const codes=travelSource?new Set(window.travelCodes?.(travelSource)||[]):null;
- return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&hasOutfitSeason(g,season));
+ return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&(hasOutfitSeason(g,season)||mandatoryCandidate(g)));
 };
 const excludedItemCodes=new Set();
 const excludedLayerPairs=new Set(); // Session-only, never persisted.
 let detailTapTimer=null,detailTapCode=null;
 function excludedItems(){return [...excludedItemCodes].map(code=>state.items.find(g=>g.item_code===code)).filter(Boolean)}
 const ST={date:defaultDate(),dateManual:false,location:'',lat:null,lon:null,weather:null,weatherKey:'',weatherMessage:'Choose a location to retrieve a forecast.',activities:[defaultActivity('Daily')],vibe:'Casual',cluster:0,variant:0,requesting:false,geolocationTried:false};
+const MUST_KEY='wardrobe-stylist-must-schedule';
+try{const saved=JSON.parse(localStorage.getItem(MUST_KEY)||'null');if(saved?.date===ST.date&&Array.isArray(saved.activities)&&saved.activities.length)ST.activities=saved.activities;}catch(e){}
+function requirements(){return ST.activities.flatMap(a=>a.mustInclude||[]);}
+function saveMustSchedule(){if(!travelContext)try{localStorage.setItem(MUST_KEY,JSON.stringify({date:ST.date,activities:ST.activities}));}catch(e){}}
+function requirementMatch(g,r){
+ if(!g)return false;
+ if(r.code)return g.item_code===r.code;
+ return Object.entries(r.filters||{}).every(([field,values])=>!values.length||values.some(v=>['category','subcategory'].includes(field)?g[field]===v:filterMatch(g,field,v)))&&
+ (r.min==null||warmth(g)>=r.min)&&(r.max==null||warmth(g)<=r.max);
+}
+function actualItems(items){return items.flatMap(g=>g.layerBase?[g.layerBase,g.layerOuter]:[g]);}
+function mandatoryCandidate(g){return requirements().some(r=>requirementMatch(g,r));}
+function meetsRequirements(items){const real=actualItems(items);return requirements().every(r=>real.some(g=>requirementMatch(g,r)))&&real.every(g=>!(!hasOutfitSeason(g,outfitSeason(ST.date))||ST.activities.some(a=>!hasOccasion(g,a.type)))||mandatoryCandidate(g));}
+function mustLabel(r){return r.code?(state.items.find(g=>g.item_code===r.code)?.name||r.code):[...Object.entries(r.filters||{}).flatMap(([k,v])=>v.length?[v.join(' / ')]:[]),...(r.min!=null||r.max!=null?['Warmth '+(r.min??'any')+'–'+(r.max??'any')+'°F']:[])].join(' · ');}
+function mustControls(a,i){return '<div style="grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><button type="button" class="tiny" data-st="must-add" data-index="'+i+'">+ Must Include</button>'+ (a.mustInclude||[]).map((r,j)=>'<button type="button" class="tiny" data-st="must-remove" data-index="'+i+'" data-requirement="'+j+'" aria-label="Remove '+E(mustLabel(r))+'">'+E(mustLabel(r))+' ×</button>').join('')+'</div>';}
+function openMustPicker(index){
+ const activity=ST.activities[index];if(!activity)return;
+ const dialog=document.createElement('dialog');dialog.style.cssText='width:min(96vw,650px);max-height:88dvh;border:1px solid #ddd;border-radius:14px;padding:14px;background:white;color:#222;overflow:auto';
+ const fields=[['category','Category'],['subcategory','Subcategory'],...filterSections];
+ const items=state.items.filter(g=>!window.isWardrobeArchived?.(g));
+ dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><h2>Must Include</h2><button type="button" data-close>×</button></div><p class="small">Tap an exact item, or select filters and require any one matching item.</p><input data-search placeholder="Search wardrobe" style="width:100%;padding:8px;margin-bottom:8px"><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+fields.map(([f,label])=>'<label style="font-size:12px">'+E(label)+'<select data-field="'+f+'" style="width:100%;padding:6px"><option value="">Any</option>'+options('',f==='category'?Object.keys(WARDROBE_CATEGORIES):f==='subcategory'?[...new Set(Object.values(WARDROBE_CATEGORIES).flat())]:f==='color'?COLOR_ORDER:filterOptions(f))+'</select></label>').join('')+'<label style="font-size:12px">Min warmth (°F)<input type="number" step="0.5" data-min style="width:100%"></label><label style="font-size:12px">Max warmth (°F)<input type="number" step="0.5" data-max style="width:100%"></label></div><button type="button" data-filter-confirm class="tiny" style="margin:12px 0;width:100%">Require any matching item</button><div data-list class="grid wardrobe-grid"></div>';
+ const read=()=>({filters:Object.fromEntries([...dialog.querySelectorAll('[data-field]')].filter(el=>el.value).map(el=>[el.dataset.field,[el.value]])),min:dialog.querySelector('[data-min]').value===''?null:Number(dialog.querySelector('[data-min]').value),max:dialog.querySelector('[data-max]').value===''?null:Number(dialog.querySelector('[data-max]').value)});
+ const paint=()=>{const r=read(),q=dialog.querySelector('[data-search]').value.trim().toLowerCase();dialog.querySelector('[data-filter-confirm]').disabled=(!Object.keys(r.filters).length&&r.min==null&&r.max==null)||(r.min!=null&&r.max!=null&&r.min>r.max);dialog.querySelector('[data-list]').innerHTML=items.filter(g=>requirementMatch(g,r)&&(!q||(g.name+' '+(g.brand||'')).toLowerCase().includes(q))).map(g=>'<button type="button" class="tile" data-pick="'+E(g.item_code)+'"><figure><img loading="lazy" src="'+E(getimage(g))+'" alt="'+E(g.name)+'"></figure><div>'+E(g.name)+'</div></button>').join('')||'<p>No matching items.</p>';};
+ const commit=r=>{(activity.mustInclude??=[]).push(r);dialog.close();saveMustSchedule();clearAllLocks();schedule();results();};
+ dialog.addEventListener('input',paint);dialog.addEventListener('change',paint);
+ dialog.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-close'))dialog.close();else if(b.hasAttribute('data-filter-confirm')&&!b.disabled)commit(read());else if(b.dataset.pick)commit({code:b.dataset.pick});});
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);paint();dialog.showModal();
+}
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const byid=id=>document.getElementById(id);
 const time=h=>h===24?'12 AM':`${h%12||12} ${h<12?'AM':'PM'}`;
@@ -121,9 +149,9 @@ function walkingUnitsValue(steps,unit){
  if(unit==='minutes')return String(Math.round(steps/WALK_STEPS_PER_MINUTE*10)/10);
  return String(Math.round(steps));
 }
-function schedule(){const slot=byid('st-activities');if(!slot)return;const expanded=new Set([...slot.querySelectorAll('details[data-st-options][open]')].map(el=>ST.activities[Number(el.dataset.stOptions)]).filter(Boolean));ST.activities.forEach(applyTodayStart);slot.innerHTML=ST.activities.map((a,i)=>{
+function schedule(){const slot=byid('st-activities');if(!slot)return;const expanded=new Set([...slot.querySelectorAll('details[data-st-options][open]')].map(el=>ST.activities[Number(el.dataset.stOptions)]).filter(Boolean));ST.activities.forEach(applyTodayStart);saveMustSchedule();slot.innerHTML=ST.activities.map((a,i)=>{
  const steps=walkingSteps(a),unit=['steps','miles','minutes'].includes(a.walkingUnit)?a.walkingUnit:'steps';
- return `<div class="activity-s"><select aria-label="Activity ${i+1}" data-st-activity="${i}" data-key="type">${options(a.type,TYPES)}</select><div class="time-slider-s"><div class="range-labels-s"><span data-time="start">${time(a.start)}</span><span data-time="end">${time(a.end)}</span></div><div class="time-range-track" data-time-range="${i}" style="--start:${a.start/24*100}%;--end:${a.end/24*100}%"><div class="time-range-fill"></div><button type="button" class="time-range-handle start" data-range-handle="start" role="slider" aria-label="Start time" aria-valuemin="0" aria-valuemax="${a.end-1}" aria-valuenow="${a.start}" aria-valuetext="${time(a.start)}" style="left:${a.start/24*100}%"></button><button type="button" class="time-range-handle end" data-range-handle="end" role="slider" aria-label="End time" aria-valuemin="${a.start+1}" aria-valuemax="24" aria-valuenow="${a.end}" aria-valuetext="${time(a.end)}" style="left:${a.end/24*100}%"></button></div></div><details class="walking-steps-s" data-st-options="${i}" ${expanded.has(a)?'open':''} style="grid-column:1/-1;margin:3px 0 6px"><summary style="cursor:pointer;font-size:12px;color:#777">Options<span data-walk-summary="${i}">${steps?' · '+steps.toLocaleString()+' steps':''}</span>${insideOnly(a)?' · Inside only':''}</summary><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:9px;font-size:12px"><span>Walking distance</span><div style="display:flex;align-items:center;gap:6px"><input aria-label="Walking distance for activity ${i+1}" type="number" min="0" step="${unit==='miles'?'any':'1'}" data-st-walking="${i}" value="${E(walkingUnitsValue(steps,unit))}" placeholder="Any" style="width:80px;min-width:0;padding:6px;border:1px solid #ddd;border-radius:8px"><select aria-label="Walking distance unit for activity ${i+1}" data-st-walk-unit="${i}" style="width:85px;padding:6px;border:1px solid #ddd;border-radius:8px">${options(unit,['steps','miles','minutes'])}</select></div></div><label style="display:flex;align-items:center;justify-content:space-between;font-size:12px;margin:8px 0 2px">Inside only <select aria-label="Inside only for activity ${i+1}" data-st-inside="${i}" style="width:85px;padding:6px;border:1px solid #ddd;border-radius:8px"><option value="off" ${insideOnly(a)?'':'selected'}>Off</option><option value="on" ${insideOnly(a)?'selected':''}>On</option></select></label></details><button class="tiny remove-s" data-st="remove" data-index="${i}" aria-label="Remove activity">×</button></div>`;
+ return `<div class="activity-s"><select aria-label="Activity ${i+1}" data-st-activity="${i}" data-key="type">${options(a.type,TYPES)}</select><div class="time-slider-s"><div class="range-labels-s"><span data-time="start">${time(a.start)}</span><span data-time="end">${time(a.end)}</span></div><div class="time-range-track" data-time-range="${i}" style="--start:${a.start/24*100}%;--end:${a.end/24*100}%"><div class="time-range-fill"></div><button type="button" class="time-range-handle start" data-range-handle="start" role="slider" aria-label="Start time" aria-valuemin="0" aria-valuemax="${a.end-1}" aria-valuenow="${a.start}" aria-valuetext="${time(a.start)}" style="left:${a.start/24*100}%"></button><button type="button" class="time-range-handle end" data-range-handle="end" role="slider" aria-label="End time" aria-valuemin="${a.start+1}" aria-valuemax="24" aria-valuenow="${a.end}" aria-valuetext="${time(a.end)}" style="left:${a.end/24*100}%"></button></div></div><details class="walking-steps-s" data-st-options="${i}" ${expanded.has(a)?'open':''} style="grid-column:1/-1;margin:3px 0 6px"><summary style="cursor:pointer;font-size:12px;color:#777">Options<span data-walk-summary="${i}">${steps?' · '+steps.toLocaleString()+' steps':''}</span>${insideOnly(a)?' · Inside only':''}</summary><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:9px;font-size:12px"><span>Walking distance</span><div style="display:flex;align-items:center;gap:6px"><input aria-label="Walking distance for activity ${i+1}" type="number" min="0" step="${unit==='miles'?'any':'1'}" data-st-walking="${i}" value="${E(walkingUnitsValue(steps,unit))}" placeholder="Any" style="width:80px;min-width:0;padding:6px;border:1px solid #ddd;border-radius:8px"><select aria-label="Walking distance unit for activity ${i+1}" data-st-walk-unit="${i}" style="width:85px;padding:6px;border:1px solid #ddd;border-radius:8px">${options(unit,['steps','miles','minutes'])}</select></div></div><label style="display:flex;align-items:center;justify-content:space-between;font-size:12px;margin:8px 0 2px">Inside only <select aria-label="Inside only for activity ${i+1}" data-st-inside="${i}" style="width:85px;padding:6px;border:1px solid #ddd;border-radius:8px"><option value="off" ${insideOnly(a)?'':'selected'}>Off</option><option value="on" ${insideOnly(a)?'selected':''}>On</option></select></label></details>${mustControls(a,i)}<button class="tiny remove-s" data-st="remove" data-index="${i}" aria-label="Remove activity">×</button></div>`;
  }).join('');}
 function setWalkingInput(el){
  const i=Number(el.dataset.stWalking),a=ST.activities[i];if(!a)return;
@@ -266,10 +294,10 @@ function* buildUncached(){
  const by={top:[],bottom:[],dress:[],shoe:[],outer:[],bag:[],scarf:[],gloves:[],hat:[],belt:[],tights:[],jewelry:[],hair:[]};
  for(const garment of sourceItems()){
   const role=roleOf(garment);
-  if(!role||ST.activities.some(a=>!hasOccasion(garment,a.type)))continue;
+  if(!role||(!mandatoryCandidate(garment)&&ST.activities.some(a=>!hasOccasion(garment,a.type))))continue;
   if(excludeShorts&&garment.subcategory==='Shorts')continue;
   if(excludeRainSensitive&&rainSensitiveGarment(garment))continue;
-  if(['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
+  if(!mandatoryCandidate(garment)&&['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
   if(role==='shoe'){
    if(excludeOpenToe&&['sandals','sandal heels'].includes(String(garment.subcategory||'').trim().toLowerCase()))continue;
    if(requiredWalkingSteps>0&&(shoeComfortSteps(garment)===null||shoeComfortSteps(garment)<requiredWalkingSteps))continue;
@@ -296,6 +324,11 @@ function* buildUncached(){
  // representative completion for every item is biased to the first garments
  // in database order even when the final combinations are shuffled.
  for(const role of roles)allOptions[role].sort((a,b)=>compareRoleGarments(role,a,b));
+ const required=requirements();
+ const optionMatches=(item,r)=>item&&actualItems([item]).some(g=>requirementMatch(g,r));
+ const normalOption=item=>!item||actualItems([item]).every(g=>hasOutfitSeason(g,outfitSeason(ST.date))&&ST.activities.every(a=>hasOccasion(g,a.type)));
+ if(required.length)for(const role of roles)allOptions[role].sort((a,b)=>Number(normalOption(b))-Number(normalOption(a))||Number(required.some(r=>optionMatches(b,r)))-Number(required.some(r=>optionMatches(a,r))));
+ const suffix=required.map(r=>roles.map((_,i)=>roles.slice(i).some(role=>allOptions[role].some(g=>optionMatches(g,r)))));
  const optionCode=item=>item?.item_code||NONE;
  const validityCache=new Map();
 
@@ -331,6 +364,7 @@ function* buildUncached(){
   function* dfs(index){
    // Yield periodically so time-slider, weather, and activity controls stay responsive.
    if(++explored%64===0)yield null;
+   if(required.some((r,k)=>!selected.some(g=>optionMatches(g,r))&&!suffix[k][index]))return null;
    // Skip an entire top or bottom branch when even the warmest eligible
    // remaining garments cannot make it warm enough. Especially important
    // for broad activity tags such as Date.
@@ -359,7 +393,7 @@ function* buildUncached(){
     // Scarves, hats and gloves each require an actual jacket, including in locked looks.
     if(!picked.outer&&(picked.scarf||picked.hat||picked.gloves))return null;
     const base=[picked.top,picked.bottom,picked.shoe].filter(Boolean);
-    if(!validBaseOutfit(base,homeOnly||noShoe))return null;
+    if(!validBaseOutfit(base,homeOnly||noShoe)||!meetsRequirements(selected))return null;
     const baseWarmth=base.reduce((sum,g)=>sum+warmth(g),0)+(picked.tights?warmth(picked.tights):0);
     const accessoryWarmth=['scarf','gloves','hat'].reduce((sum,role)=>sum+(picked[role]?warmth(picked[role]):0),0);
     const coat=picked.outer;
@@ -564,7 +598,7 @@ function removeFromOutfits(code){if(!code||code===NONE)return;excludedItemCodes.
 function restoreExcluded(){excludedItemCodes.clear();excludedLayerPairs.clear();results();}
 function removeLayerPair(code){excludedLayerPairs.add(code);lockedRoles.delete('top');delete slotSelection.top;results();}
 function paintExclusions(){const slot=byid('st-excluded');if(slot){const items=excludedItems();slot.innerHTML=(items.length||excludedLayerPairs.size)?'<div class="excluded-title-s">Removed for this outfit ('+items.length+')</div><div class="excluded-items-s">'+[...items.map(g=>'<button type="button" class="excluded-chip-s" data-st="restore-one" data-item-code="'+E(g.item_code)+'" aria-label="Restore '+E(g.name)+'">'+E(g.name)+' <span aria-hidden="true">↩</span></button>'),...[...excludedLayerPairs].map(code=>'<button type="button" class="excluded-chip-s" data-st="restore-pair" data-pair-code="'+E(code)+'">'+E(code.replace('layer:','').replace('+',' + '))+' ↩</button>')].join('')+'</div><button type="button" class="random-outfit-s" data-st="restore-excluded" style="margin-top:10px">Restore removed items</button>':'';}}
-function conditionsKey(){return JSON.stringify({activities:ST.activities.map(a=>[a.type,a.start,a.end,walkingSteps(a),insideOnly(a)]),source:travelSource,codes:travelSource?window.travelCodes?.(travelSource):null,date:ST.date,location:ST.location,weather:ST.weather});}
+function conditionsKey(){return JSON.stringify({activities:ST.activities.map(a=>[a.type,a.start,a.end,walkingSteps(a),insideOnly(a),a.mustInclude||[]]),source:travelSource,codes:travelSource?window.travelCodes?.(travelSource):null,date:ST.date,location:ST.location,weather:ST.weather});}
 function garmentFor(v,role){return v.garments.find(x=>roleOf(x)===role||(role==='top'&&group(x.category)==='dress'))||null}
 function itemCode(v,role){return garmentFor(v,role)?.item_code||''}
 function selectedCode(v,role){return itemCode(v,role)||(OPTIONAL_ROLES.has(role)?NONE:'')}
@@ -600,6 +634,7 @@ function randomAnchor(){
  results();
 }
 function emptyReason(){
+ if(requirements().length)return 'No outfit satisfies all Must Include requirements, approved pairings, and the ±5°F temperature tolerance. Try removing a requirement or changing the schedule.';
  const work=ST.activities.map(a=>a.type);
  const tops=sourceItems().filter(x=>group(x.category)==='top'&&work.every(t=>hasOccasion(x,t)));
  const bottoms=sourceItems().filter(x=>group(x.category)==='bottom'&&work.every(t=>hasOccasion(x,t)));
@@ -665,7 +700,7 @@ function results(progressive=false){
  const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
  const slots=SLOT_ORDER.map(role=>{
   const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=garmentFor(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
-  if(OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
+  if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
   const current=previewNoneRoles.has(role)||(jacketRemoved&&['scarf','hat','gloves'].includes(role))?null:garmentFor(chosen,role),code=current?.item_code||NONE;
   const actualGarments=possible.filter(Boolean);
   const index=actualGarments.findIndex(x=>x.item_code===code);
@@ -803,7 +838,7 @@ function cycleSlot(role,step){
  const g=build()?.[ST.cluster];if(!g)return;
  const variants=optionsForSlot(g,role);
  const options=[...new Set(variants.map(v=>selectedCode(v,role)))].sort((a,b)=>compareRoleCodes(role,a,b,variants));
- if(OPTIONAL_ROLES.has(role)&&!options.includes(NONE))options.push(NONE);
+ if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!options.includes(NONE))options.push(NONE);
  if(options.length<2)return;
  const current=slotSelection[role]||selectedCode(variants[0],role);
  const index=Math.max(0,options.indexOf(current));
@@ -811,7 +846,7 @@ function cycleSlot(role,step){
  if(['scarf','hat','gloves'].includes(role)&&code!==NONE&&(previewNoneRoles.has('outer')||explicitlyNone('outer')))return;
  slotSelection[role]=code;
  // Browsing None never changes the lock state. Only explicit locking can override.
- if(code===NONE){if(!lockedRoles.has(role))previewNoneRoles.add(role);else previewNoneRoles.delete(role);
+ if(code===NONE&&!requirements().length){if(!lockedRoles.has(role))previewNoneRoles.add(role);else previewNoneRoles.delete(role);
   if(role==='outer'){for(const accessory of ['scarf','hat','gloves']){lockedRoles.delete(accessory);previewNoneRoles.add(accessory);slotSelection[accessory]=NONE;}}
   results();return;}
  previewNoneRoles.delete(role);
@@ -920,7 +955,7 @@ window.leaveTravelStylist=function(){
 };
 window.renderStylist=function(m){if(!ST.dateManual)ST.date=defaultDate();setTitle("Stylist");m.innerHTML=body();schedule();forecast();results();syncActivityLocation();window.ensureTravelTrips?.().then(()=>{const el=byid('st-travel-source');if(!el)return;el.innerHTML='<option value="">Full wardrobe</option>'+(window.travelTrips?.()||[]).map(t=>'<option value="'+E(t.id)+'">'+E(t.name)+'</option>').join('');el.value=travelSource;}).catch(()=>{})};
 document.addEventListener('click',e=>{if(suppressAnchorClick){suppressAnchorClick=false;e.preventDefault();e.stopImmediatePropagation()}},true);
-document.addEventListener('click',e=>{if(state.page!=='stylist')return;const b=e.target.closest('[data-st]');if(!b)return;const act=b.dataset.st;if(act==='open-item'){const code=b.dataset.itemCode,role=b.closest('[data-swipe-role]')?.dataset.swipeRole;if(detailTapTimer&&detailTapCode===code){clearTimeout(detailTapTimer);detailTapTimer=null;detailTapCode=null;if(role)toggleLock(role);}else{if(detailTapTimer)clearTimeout(detailTapTimer);detailTapCode=code;detailTapTimer=setTimeout(()=>{detailTapTimer=null;detailTapCode=null;openItemDetail(code,'stylist','matches')},320);}return}if(act==='toggle-lock'){toggleLock(b.dataset.role);return}if(act==='exclude-item'){removeFromOutfits(b.dataset.itemCode);return}if(act==='exclude-pair'){removeLayerPair(b.dataset.itemCode);return}if(act==='restore-pair'){excludedLayerPairs.delete(b.dataset.pairCode);results();return}if(act==='restore-excluded'){restoreExcluded();return}if(act==='restore-one'){excludedItemCodes.delete(b.dataset.itemCode);results();return}if(act==='travel-back'){nav('travel');return}if(act==='download-outfit'){downloadOutfitSnapshot(b);return}if(act==='record-wear'){if(travelContext){window.saveTravelOutfit(travelContext,ST.activities.map(a=>({...a,insideOnly:insideOnly(a)})),structuredClone(currentTravelSlots));return}const list=currentOutfitCodes.map(code=>state.items.find(x=>x.item_code===code)).filter(Boolean);if(!list.length)return;for(const x of list)x.wear_count=Math.max(0,Number(x.wear_count)||0)+1;persist();const message=byid('st-wear-confirmation');if(message)message.textContent='Recorded +1 wear for '+list.length+' items.';return}if(act==='random-anchor'){randomAnchor();return}if(act==='clear-locks'){clearAllLocks();results();return} if(act==='cycle-slot'){cycleSlot(b.dataset.role,Number(b.dataset.step));return}if(act==='set-anchor'){toggleLock(b.dataset.role);return}if(act==='choose-location'){chooseLocation(Number(b.dataset.index));return}if(act==='detect'){detect(true);return}if(act==='search')searchLocation();if(act==='add'){ST.activities.push(defaultActivity('Daily'));schedule();syncActivityLocation();forecast();results()}if(act==='remove'){if(ST.activities.length>1){ST.activities.splice(+b.dataset.index,1);schedule();syncActivityLocation();forecast();results()}}if(act==='vibe'){ST.vibe=b.dataset.vibe;ST.cluster=0;ST.variant=0;schedule();results()}if(act==='family'){ST.cluster=+b.dataset.index;ST.variant=0;slotSelection={};lastClusterKey='';results()}if(act==='previous'||act==='next'){const g=build()?.[ST.cluster];if(g)ST.variant=(ST.variant+(act==='next'?1:-1)+g.variants.length)%g.variants.length;results()}});
+document.addEventListener('click',e=>{if(state.page!=='stylist')return;const b=e.target.closest('[data-st]');if(!b)return;const act=b.dataset.st;if(act==='must-add'){openMustPicker(+b.dataset.index);return}if(act==='must-remove'){ST.activities[+b.dataset.index]?.mustInclude?.splice(+b.dataset.requirement,1);saveMustSchedule();clearAllLocks();schedule();results();return}if(act==='open-item'){const code=b.dataset.itemCode,role=b.closest('[data-swipe-role]')?.dataset.swipeRole;if(detailTapTimer&&detailTapCode===code){clearTimeout(detailTapTimer);detailTapTimer=null;detailTapCode=null;if(role)toggleLock(role);}else{if(detailTapTimer)clearTimeout(detailTapTimer);detailTapCode=code;detailTapTimer=setTimeout(()=>{detailTapTimer=null;detailTapCode=null;openItemDetail(code,'stylist','matches')},320);}return}if(act==='toggle-lock'){toggleLock(b.dataset.role);return}if(act==='exclude-item'){removeFromOutfits(b.dataset.itemCode);return}if(act==='exclude-pair'){removeLayerPair(b.dataset.itemCode);return}if(act==='restore-pair'){excludedLayerPairs.delete(b.dataset.pairCode);results();return}if(act==='restore-excluded'){restoreExcluded();return}if(act==='restore-one'){excludedItemCodes.delete(b.dataset.itemCode);results();return}if(act==='travel-back'){nav('travel');return}if(act==='download-outfit'){downloadOutfitSnapshot(b);return}if(act==='record-wear'){if(travelContext){window.saveTravelOutfit(travelContext,ST.activities.map(a=>({...a,insideOnly:insideOnly(a)})),structuredClone(currentTravelSlots));return}const list=currentOutfitCodes.map(code=>state.items.find(x=>x.item_code===code)).filter(Boolean);if(!list.length)return;for(const x of list)x.wear_count=Math.max(0,Number(x.wear_count)||0)+1;persist();const message=byid('st-wear-confirmation');if(message)message.textContent='Recorded +1 wear for '+list.length+' items.';return}if(act==='random-anchor'){randomAnchor();return}if(act==='clear-locks'){clearAllLocks();results();return} if(act==='cycle-slot'){cycleSlot(b.dataset.role,Number(b.dataset.step));return}if(act==='set-anchor'){toggleLock(b.dataset.role);return}if(act==='choose-location'){chooseLocation(Number(b.dataset.index));return}if(act==='detect'){detect(true);return}if(act==='search')searchLocation();if(act==='add'){ST.activities.push(defaultActivity('Daily'));schedule();syncActivityLocation();forecast();results()}if(act==='remove'){if(ST.activities.length>1){ST.activities.splice(+b.dataset.index,1);schedule();syncActivityLocation();forecast();results()}}if(act==='vibe'){ST.vibe=b.dataset.vibe;ST.cluster=0;ST.variant=0;schedule();results()}if(act==='family'){ST.cluster=+b.dataset.index;ST.variant=0;slotSelection={};lastClusterKey='';results()}if(act==='previous'||act==='next'){const g=build()?.[ST.cluster];if(g)ST.variant=(ST.variant+(act==='next'?1:-1)+g.variants.length)%g.variants.length;results()}});
 document.addEventListener('change',e=>{if(state.page!=='stylist')return;const el=e.target;if(el.id==='st-travel-source'){travelSource=el.value;clearAllLocks();excludedItemCodes.clear();excludedLayerPairs.clear();invalidateOutfitPool();results();return}if(el.id==='st-date'){ST.date=el.value||defaultDate();ST.dateManual=true;ST.activities.forEach(a=>{if(!a.timeCustomized){const [start,end]=ACTIVITY_DEFAULT_TIMES[a.type]||[9,17];a.start=start;a.end=end;}});schedule();const label=byid('st-date-label');if(label)label.textContent=dateLabel(ST.date);ST.weatherKey='';getWeather()}if(el.dataset.stInside!=null){const a=ST.activities[+el.dataset.stInside];if(a){setInsideOnly(a.type,el.value==='on');schedule();results();}return}if(el.dataset.stWalkUnit!=null){
  const i=+el.dataset.stWalkUnit,a=ST.activities[i];if(!a)return;
  const steps=walkingSteps(a);a.walkingUnit=el.value;
