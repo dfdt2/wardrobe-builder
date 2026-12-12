@@ -177,7 +177,7 @@
     window.wardrobePhotoEdited=c.toDataURL('image/webp',0.85);
     if(preview){preview.src=window.wardrobePhotoEdited;preview.hidden=false}
     const colors=colorSuggestion(c),col=document.querySelector('#addform [name="colors"]');
-    if(col&&!col.value&&colors.length)col.value=colors.join(', ');
+    if(col&&!col.value&&colors.length){col.value=colors.join(', ');col.dispatchEvent(new Event('change',{bubbles:true}));}
     const photo=canvasCopy(c);
     close();
     $('photo-step-select').hidden=true;$('photo-step-review').hidden=false;
