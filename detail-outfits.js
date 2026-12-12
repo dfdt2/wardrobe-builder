@@ -96,7 +96,7 @@ function paint(session){
  if(!variants.length){root.innerHTML='<p class="hint">No complete approved outfits found for this item.</p>';return;}
  const current=variants[session.index];
  const anchorRole=role(session.anchor);
- const choices=r=>[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
+ const choices=r=>[...new Set(variants.map(v=>code(v[r])))];
  root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px"><small>'+variants.length.toLocaleString()+' unique outfits listed</small><div style="display:flex;align-items:center;gap:8px"><button type="button" class="secondary" data-detail-outfit-step="-1" aria-label="Previous outfit">‹</button><small>'+(session.index+1)+' / '+variants.length+'</small><button type="button" class="secondary" data-detail-outfit-step="1" aria-label="Next outfit">›</button></div></div><div class="stylist-slots">'+order.map(r=>{
   const g=current[r],opts=choices(r),idx=opts.indexOf(code(g)),locked=r===anchorRole||Object.hasOwn(session.locks,r);
   const rejectable=parts(g).filter(p=>p.item_code!==session.anchor.item_code&&state.pairs[pairKey(session.anchor.item_code,p.item_code)]===true);
@@ -108,11 +108,11 @@ function paint(session){
 function cycle(session,r,step){
  const variants=session.variants;if(!variants.length||r===role(session.anchor)||Object.hasOwn(session.locks,r))return;
  const current=variants[session.index];
- const opts=[...new Set(variants.filter(v=>r!=='outer'||code(v.top)===code(current.top)).map(v=>code(v[r])))];
+ const opts=[...new Set(variants.map(v=>code(v[r])))];
  if(opts.length<2)return;
  const next=opts[(opts.indexOf(code(current[r]))+step+opts.length)%opts.length];
  let best=-1,score=-1;
- variants.forEach((v,i)=>{if(code(v[r])!==next||(r==='outer'&&code(v.top)!==code(current.top)))return;const n=order.filter(k=>k!==r&&code(v[k])===code(current[k])).length;if(n>score){best=i;score=n;}});
+ variants.forEach((v,i)=>{if(code(v[r])!==next)return;const n=order.filter(k=>k!==r&&code(v[k])===code(current[k])).length;if(n>score){best=i;score=n;}});
  if(best>=0){session.index=best;paint(session);}
 }
 window.mountDetailOutfits=function(anchor){
