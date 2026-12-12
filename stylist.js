@@ -359,11 +359,12 @@ function* buildUncached(){
  const variants=[];
  const seen=new Set();
  let explored=0;
- function* findCompletion(forcedRole,forcedCode,fixedTop=null){
+ function* findCompletion(forcedRole,forcedCode,fixedTop=null,fixedBottom=null){
   const fixed=new Map();
 
   if(forcedRole)fixed.set(forcedRole,forcedCode);
   if(fixedTop)fixed.set('top',fixedTop);
+  if(fixedBottom)fixed.set('bottom',fixedBottom);
   const constraintKey=roles.map(role=>fixed.get(role)||'*').join('|');
   if(validityCache.has(constraintKey))return validityCache.get(constraintKey);
   const picked={};
@@ -479,6 +480,8 @@ function* buildUncached(){
   if(jacket&&!validatedPair(top,jacket))continue;
   add(yield* findCompletion('outer',optionCode(jacket),top.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
  }
+ for(const t of allOptions.tights)for(const bottom of allOptions.bottom.filter(Boolean)){if(t&&!validatedPair(t,bottom))continue;add(yield* findCompletion('tights',optionCode(t),null,bottom.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
+ for(const t of allOptions.tights)for(const dress of allOptions.top.filter(g=>roleOf(g)==='dress')){if(t&&!validatedPair(t,dress))continue;add(yield* findCompletion('tights',optionCode(t),dress.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
  variants.sort((a,b)=>outfitOrderKey(a)-outfitOrderKey(b));
  return variants.length?[{id:'all-outfits',variants}]:[];
 }
