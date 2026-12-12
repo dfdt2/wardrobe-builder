@@ -439,6 +439,7 @@ function* buildUncached(){
    if(role==='shoe'&&!choices.length)return null;
    // A no-jacket look cannot acquire weather accessories.
    if(!picked.outer&&['scarf','gloves','hat'].includes(role))choices=[null];
+   if(role==='hat'&&picked.outer)choices=choices.filter(g=>!g||(trainerEligible(g,picked.outer)&&pair(g,picked.outer)));
    const forced=fixed.get(role);
    if(forced!==undefined)choices=choices.filter(x=>optionCode(x)===forced);
    for(const item of choices){
