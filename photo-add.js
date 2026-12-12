@@ -41,7 +41,7 @@
     <div class="photo-floating-actions"><button type="button" id="photo-reset">Original</button><button type="button" id="photo-remove-background" hidden>Remove background</button><button type="button" id="photo-undo" aria-label="Undo">${editorIcon('undo')}</button></div><p id="photo-edit-status" role="status" aria-live="polite"></p></div>
     <div id="photo-adjust-panel"><div class="photo-adjust-choices">${adjustmentNames.map(([id,name])=>`<button type="button" data-photo-adjust="${id}" aria-expanded="false"><span>${editorIcon(id)}</span>${name}</button>`).join('')}</div><div class="photo-adjust-sliders">${adjustmentNames.map(([id,name])=>`<label data-adjust-slider="${id}" hidden><span>${name} <output>0</output></span><input aria-label="${name}" type="range" id="photo-${id}" min="-100" max="100" value="0"></label>`).join('')}</div></div>
     <div id="photo-brush-panel" hidden><div class="photo-brush-modes" hidden><button type="button" id="photo-brush-erase" class="active" aria-pressed="true">Erase</button><button type="button" id="photo-brush-restore" aria-pressed="false">Restore</button></div><label><span>Brush <output id="photo-brush-value">28</output></span><input type="range" id="photo-brush" min="4" max="100" value="28"></label></div>
-    <div id="photo-crop-controls" hidden><button type="button" id="photo-rotate">${editorIcon('rotate')}<span>Rotate 90°</span></button><div class="photo-crop-footer"><button type="button" id="photo-crop-cancel">Cancel</button><button type="button" id="photo-crop-apply">Done</button></div></div>
+    <div id="photo-crop-controls" hidden><button type="button" id="photo-rotate">${editorIcon('rotate')}<span>Rotate 90°</span></button><div class="photo-fine-rotate"><button type="button" id="photo-rotate-minus" aria-label="Rotate counterclockwise one degree">−1°</button><input id="photo-angle" type="range" min="-180" max="180" step="1" value="0" aria-label="Rotation angle"><button type="button" id="photo-rotate-plus" aria-label="Rotate clockwise one degree">+1°</button><input id="photo-angle-number" type="number" min="-180" max="180" step="1" value="0" aria-label="Rotation in degrees"><span>°</span></div><div class="photo-crop-footer"><button type="button" id="photo-crop-cancel">Cancel</button><button type="button" id="photo-crop-apply">Done</button></div></div>
     <div class="photo-edit-tabs photo-toolstrip">${[['adjust','Adjust'],['crop','Crop / Rotate'],['erase','Erase'],['restore','Restore']].map(([id,name])=>`<button type="button" data-photo-tool="${id}" class="${id==='adjust'?'active':''}">${editorIcon(id)}<span>${name}</span></button>`).join('')}</div>
     <div id="photo-loading" class="photo-loading" role="status" aria-live="polite" hidden><div class="photo-loading-spinner" aria-hidden="true"></div><strong>Removing background…</strong><span>Processing your photo</span></div>
     </div>`;
@@ -81,6 +81,7 @@
 #photo-edit-overlay[data-mode=crop] .photo-toolstrip,#photo-edit-overlay[data-mode=crop] .photo-floating-actions{display:none}
 #photo-edit-overlay #photo-crop-controls{flex:none;display:flex;flex-direction:column;gap:18px;padding:16px 16px 24px}
 #photo-edit-overlay #photo-rotate{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;color:#222}
+#photo-edit-overlay .photo-fine-rotate{display:flex;align-items:center;gap:8px} #photo-edit-overlay .photo-fine-rotate input[type=range]{flex:1;min-width:0} #photo-edit-overlay .photo-fine-rotate input[type=number]{width:64px;font-size:16px} #photo-edit-overlay .photo-fine-rotate button{white-space:nowrap;min-height:36px} 
 #photo-edit-overlay .photo-crop-footer{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #photo-edit-overlay .photo-crop-footer button{height:46px;border:0;border-radius:9px;background:#ececf1;color:#666;font-size:15px;font-weight:600}
 #photo-edit-overlay .photo-crop-footer #photo-crop-apply{background:#161618;color:#fff}
@@ -243,7 +244,7 @@
   }
   function beginCrop(){
     if(!current)return;
-    current.crop={x:.08,y:.08,w:.84,h:.84};setTool('crop');drawCrop();
+    current.cropSource={base:current.base,mask:current.mask};current.angle=0;$('photo-angle').value=0;$('photo-angle-number').value=0;current.crop={x:0,y:0,w:1,h:1};setTool('crop');drawCrop();
   }
   function drawCrop(){
     if(!current?.crop)return;const c=current.crop,box=$('photo-crop-box');
@@ -251,7 +252,7 @@
   }
   function applyCrop(){
     const s=current;if(!s?.crop)return;
-    storeUndo();
+    if(s.cropSource){s.history.push(s.cropSource);if(s.history.length>6)s.history.shift();s.cropSource=null}else storeUndo();
     const {x,y,w,h}=s.crop;
     const px=Math.round(x*s.base.width),py=Math.round(y*s.base.height);
     const width=Math.max(1,Math.round(w*s.base.width)),height=Math.max(1,Math.round(h*s.base.height));
@@ -277,8 +278,21 @@
     }catch(e){status('Automatic removal unavailable ('+(e.message||'model failed')+'). Manual Erase is available.')}
     finally{if(loading)loading.hidden=true}
   }
-  function rotate(){storeUndo();const s=current,c=document.createElement('canvas');c.width=s.base.height;c.height=s.base.width;const cx=c.getContext('2d');cx.translate(c.width,0);cx.rotate(Math.PI/2);cx.drawImage(s.base,0,0);
-    const m=document.createElement('canvas');m.width=c.width;m.height=c.height;const mx=m.getContext('2d');mx.translate(m.width,0);mx.rotate(Math.PI/2);mx.drawImage(s.mask,0,0);s.base=c;s.mask=m;renderPreview()}
+  function rotateTo(value){
+    const s=current;if(!s?.cropSource||!Number.isFinite(value))return;
+    const angle=Math.max(-180,Math.min(180,Math.round(value)));s.angle=angle;
+    $('photo-angle').value=angle;$('photo-angle-number').value=angle;
+    const rad=angle*Math.PI/180,cs=Math.abs(Math.cos(rad)),sn=Math.abs(Math.sin(rad));
+    const src=s.cropSource.base,w=src.width,h=src.height;
+    const width=Math.max(1,Math.ceil(w*cs+h*sn-1e-8)),height=Math.max(1,Math.ceil(w*sn+h*cs-1e-8));
+    for(const key of ['base','mask']){
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext('2d');ctx.translate(width/2,height/2);ctx.rotate(rad);ctx.drawImage(s.cropSource[key],-w/2,-h/2);s[key]=canvas;
+    }
+    renderPreview();drawCrop();
+  }
+  function rotate(){rotateTo(((current.angle+90+180)%360)-180)}
+  function cancelCrop(){const s=current;if(s.cropSource){s.base=s.cropSource.base;s.mask=s.cropSource.mask;s.cropSource=null} s.crop=null;setTool('adjust');renderPreview()}
   function crop(){const s=current,ctx=s.mask.getContext('2d'),d=ctx.getImageData(0,0,s.mask.width,s.mask.height).data;let minX=s.mask.width,minY=s.mask.height,maxX=0,maxY=0;
     for(let y=0;y<s.mask.height;y+=2)for(let x=0;x<s.mask.width;x+=2)if(d[(y*s.mask.width+x)*4+3]>80){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y)}
     if(minX>maxX){status('Nothing visible to crop');return}storeUndo();const pad=Math.round(Math.max(s.mask.width,s.mask.height)*.025);const x=Math.max(0,minX-pad),y=Math.max(0,minY-pad),w=Math.min(s.base.width-x,maxX-x+pad+2),h=Math.min(s.base.height-y,maxY-y+pad+2);
@@ -287,9 +301,9 @@
     try{const img=await imageFromFile(file);if($('photo-edit-overlay'))close();editorContext=context;const base=draw(img),mask=document.createElement('canvas');mask.width=base.width;mask.height=base.height;
       current={id:++generation,original:canvasCopy(base),base,mask,history:[],tool:'adjust',drawing:false,zoom:1};resetMask();
       installEditorPresentation();document.body.insertAdjacentHTML('beforeend',editorHTML());
-      $('photo-edit-cancel').onclick=close;$('photo-edit-done').onclick=completed;$('photo-rotate').onclick=rotate;
-      $('photo-undo').onclick=()=>{const p=current.history.pop();if(p){current.base=p.base;current.mask=p.mask;renderPreview()}};
-      $('photo-reset').onclick=()=>{storeUndo();replaceDimensions(canvasCopy(current.original));renderPreview()};
+      $('photo-edit-cancel').onclick=close;$('photo-edit-done').onclick=completed;$('photo-rotate').onclick=rotate;$('photo-angle').oninput=e=>rotateTo(Number(e.target.value));$('photo-angle-number').onchange=e=>rotateTo(Number(e.target.value));$('photo-rotate-minus').onclick=()=>rotateTo(current.angle-1);$('photo-rotate-plus').onclick=()=>rotateTo(current.angle+1);
+      $('photo-undo').onclick=()=>{if(current.tool==='crop'){rotateTo(0);return}const p=current.history.pop();if(p){current.base=p.base;current.mask=p.mask;renderPreview()}};
+      $('photo-reset').onclick=()=>{if(current.tool==='crop'){rotateTo(0);return}storeUndo();replaceDimensions(canvasCopy(current.original));renderPreview()};
       for(const [id] of adjustmentNames){const input=$('photo-'+id);input.oninput=()=>{input.parentElement.querySelector('output').value=input.value;renderPreview()}}
       document.querySelectorAll('[data-photo-adjust]').forEach(b=>b.onclick=()=>{const was=b.getAttribute('aria-expanded')==='true';document.querySelectorAll('[data-photo-adjust]').forEach(x=>x.setAttribute('aria-expanded',String(!was&&x===b)));document.querySelectorAll('[data-adjust-slider]').forEach(x=>x.hidden=was||x.dataset.adjustSlider!==b.dataset.photoAdjust)});
       $('photo-brush').oninput=()=>{$('photo-brush-value').value=$('photo-brush').value};
@@ -301,7 +315,7 @@
       c.addEventListener('pointermove',e=>{if(current?.drawing)brush(e)});
       for(const event of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,()=>{if(current){current.drawing=false;current.lastPoint=null}});
       installPinchZoom(document.querySelector('#photo-edit-overlay .photo-edit-preview'));
-      $('photo-crop-apply').onclick=applyCrop;$('photo-crop-cancel').onclick=()=>{current.crop=null;setTool('adjust')};
+      $('photo-crop-apply').onclick=applyCrop;$('photo-crop-cancel').onclick=cancelCrop;
       const cropBox=$('photo-crop-box');cropBox.addEventListener('pointerdown',e=>{
         if(!current?.crop)return;
         e.preventDefault();e.stopPropagation();cropBox.setPointerCapture(e.pointerId);
