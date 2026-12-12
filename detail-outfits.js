@@ -83,32 +83,34 @@ function* build(anchor,locks={}){
   }
   return yield* dfs(0,new Set(['spring','summer','fall','winter']),new Set(WARDROBE_OCCASIONS.map(x=>x.toLowerCase())));
  }
- function add(v){if(!v)return;const k=order.map(r=>code(v[r])).join('|');if(!seen.has(k)){seen.add(k);variants.push(v);}}
+ function* add(v){if(!v)return;const k=order.map(r=>code(v[r])).join('|');if(!seen.has(k)){seen.add(k);variants.push(v);yield {variant:v};}}
  const first=yield* completion(null,null);if(!first)return [];
- add(first);
- for(const r of order)for(const g of by[r]){add(yield* completion(r,code(g)));yield null;}
+ yield* add(first);
+ for(const r of order)for(const g of by[r]){yield* add(yield* completion(r,code(g)));yield null;}
  // Preserve each valid layered dress and jacket pairing, not merely one completion per garment.
  for(const top of by.top.filter(g=>g.layerBase?.category==='Dresses'))for(const jacket of by.outer){
-  add(yield* completion('outer',code(jacket),code(top)));yield null;
+  yield* add(yield* completion('outer',code(jacket),code(top)));yield null;
  }
- for(const t of by.tights)for(const b of by.bottom.filter(Boolean)){if(t&&!approved(t,b))continue;add(yield* completion('tights',code(t),null,code(b)));yield null;}
- for(const t of by.tights)for(const d of by.top.filter(isDress)){if(t&&!approved(t,d.layerBase||d))continue;add(yield* completion('tights',code(t),code(d)));yield null;}
+ for(const t of by.tights)for(const b of by.bottom.filter(Boolean)){if(t&&!approved(t,b))continue;yield* add(yield* completion('tights',code(t),null,code(b)));yield null;}
+ for(const t of by.tights)for(const d of by.top.filter(isDress)){if(t&&!approved(t,d.layerBase||d))continue;yield* add(yield* completion('tights',code(t),code(d)));yield null;}
  return variants;
 }
-function paint(session){
+function paint(session,progressive=false){
  const root=session.root;if(!root.isConnected)return;
  const variants=session.variants;
- if(!variants.length){root.innerHTML='<p class="hint">No complete approved outfits found for this item.</p>';return;}
+ if(!variants.length){root.innerHTML=session.loading?'<p class="hint" role="status">Finding approved outfits…</p>':'<p class="hint">No complete approved outfits found for this item.</p>';return;}
  const current=variants[session.index];
  const anchorRole=role(session.anchor);
  const choices=r=>[...new Set(variants.map(v=>displayCode(v,r)))];
- root.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px"><small>'+variants.length.toLocaleString()+' unique outfits listed</small><div style="display:flex;align-items:center;gap:8px"><button type="button" class="secondary" data-detail-outfit-step="-1" aria-label="Previous outfit">‹</button><small>'+(session.index+1)+' / '+variants.length+'</small><button type="button" class="secondary" data-detail-outfit-step="1" aria-label="Next outfit">›</button></div></div><div class="stylist-slots">'+order.filter(r=>r!=='tights').map(r=>{
+ const markup='<div data-detail-outfit-header style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px"><small role="status">'+variants.length.toLocaleString()+' unique outfits '+(session.loading?'found · Finding more…':'listed')+'</small><div style="display:flex;align-items:center;gap:8px"><button type="button" class="secondary" data-detail-outfit-step="-1" aria-label="Previous outfit">‹</button><small>'+(session.index+1)+' / '+variants.length+'</small><button type="button" class="secondary" data-detail-outfit-step="1" aria-label="Next outfit">›</button></div></div><div class="stylist-slots">'+order.filter(r=>r!=='tights').map(r=>{
   const g=display(current,r),opts=choices(r),idx=opts.indexOf(code(g)),locked=r===anchorRole||Object.hasOwn(session.locks,r);
   const rejectable=(g?.underTights?[current.bottom,g.underTights]:parts(g)).filter(p=>p.item_code!==session.anchor.item_code&&state.pairs[pairKey(session.anchor.item_code,p.item_code)]===true);
   return '<div class="stylist-slot'+(locked?' locked-slot':'')+'" data-detail-swipe="'+r+'"><div class="slot-head">'+labels[r]+'<button type="button" class="slot-lock-s" data-detail-lock="'+r+'" aria-pressed="'+locked+'" '+(r===anchorRole?'disabled':'')+'>'+(locked?'Locked':'Lock')+'</button>'+'</div>'+
    (g?'<div class="garment-wrap-s" style="position:relative"><div style="position:absolute;right:4px;top:4px;z-index:5;display:flex;gap:3px">'+rejectable.map(p=>'<button type="button" data-detail-reject="'+esc(p.item_code)+'" aria-label="Reject pairing with '+esc(p.name)+'" title="Reject '+esc(p.name)+'" style="width:26px;height:26px;padding:0;border:1px solid #ddd;border-radius:50%;background:#fff;color:#984c4a;font-size:18px;line-height:1">×</button>').join('')+'</div><div class="garment-s">'+(g.underTights?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" style="z-index:1" data-detail-link="'+esc(g.underTights.item_code)+'" src="'+esc(image(g.underTights))+'" alt="'+esc(g.underTights.name)+'"><img draggable="false" class="layer-outer-s" style="z-index:3" data-detail-link="'+esc(current.bottom.item_code)+'" src="'+esc(image(current.bottom))+'" alt="'+esc(current.bottom.name)+'"></div>':g.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" data-detail-link="'+esc(g.layerBase.item_code)+'" src="'+esc(image(g.layerBase))+'" alt="'+esc(g.layerBase.name)+'"><img draggable="false" class="layer-outer-s" data-detail-link="'+esc(g.layerOuter.item_code)+'" src="'+esc(image(g.layerOuter))+'" alt="'+esc(g.layerOuter.name)+'"></div>':'<img draggable="false" data-detail-link="'+esc(g.item_code)+'" src="'+esc(image(g))+'" alt="'+esc(g.name)+'">')+'<div class="name">'+esc(g.name)+'</div></div></div>':'<div class="slot-empty">—</div>')+
    (!locked&&opts.length>1?'<div class="slot-controls"><button type="button" data-detail-outfit-role="'+r+'" data-step="-1" aria-label="Previous '+labels[r]+'">‹</button><small>'+(idx+1)+' / '+opts.length+'</small><button type="button" data-detail-outfit-role="'+r+'" data-step="1" aria-label="Next '+labels[r]+'">›</button></div>':'')+'</div>';
  }).join('')+'</div>';
+ if(progressive&&root.querySelector('.stylist-slots')){const template=document.createElement('template');template.innerHTML=markup;const oldSlots=[...root.querySelector('.stylist-slots').children],newSlots=[...template.content.querySelector('.stylist-slots').children];if(oldSlots.length===newSlots.length&&oldSlots.every((el,i)=>[...el.children].filter(c=>!c.classList.contains('slot-controls')).map(c=>c.outerHTML).join('')===[...newSlots[i].children].filter(c=>!c.classList.contains('slot-controls')).map(c=>c.outerHTML).join(''))){const header=root.querySelector('[data-detail-outfit-header]'),nextHeader=template.content.querySelector('[data-detail-outfit-header]');if(header&&header.outerHTML!==nextHeader.outerHTML)header.replaceWith(nextHeader);oldSlots.forEach((el,i)=>{const before=el.querySelector('.slot-controls'),after=newSlots[i].querySelector('.slot-controls');if(before&&after){if(before.outerHTML!==after.outerHTML)before.replaceWith(after);}else if(after)el.append(after);else if(before)before.remove();});return;}}
+ root.innerHTML=markup;
 }
 function cycle(session,r,step){
  const variants=session.variants;if(!variants.length||r===role(session.anchor)||Object.hasOwn(session.locks,r))return;
@@ -126,9 +128,24 @@ window.mountDetailOutfits=function(anchor){
  rebuild(session);
 };
 function rebuild(session){
- const {root,anchor}=session;const previous=session.variants[session.index];const revision=(session.revision||0)+1;session.revision=revision;
- const iterator=build(anchor,session.locks);root.innerHTML='<p class="hint" role="status">Finding approved outfits…</p>';
- function run(){if(active!==session||session.revision!==revision||!root.isConnected)return;try{const start=performance.now();let result;do{result=iterator.next();if(result.done){session.variants=result.value;session.index=0;if(previous){let score=-1;session.variants.forEach((v,i)=>{const n=order.filter(k=>code(v[k])===code(previous[k])).length;if(n>score){score=n;session.index=i;}});}paint(session);return;}}while(performance.now()-start<12);setTimeout(run,0);}catch(err){root.textContent='Unable to generate approved outfits.';console.error(err);}}
+ const {root,anchor}=session;const revision=(session.revision||0)+1;session.revision=revision;
+ const iterator=build(anchor,session.locks);session.variants=[];session.index=0;session.loading=true;paint(session);
+ let lastPaint=0,dirty=false;
+ function run(){
+  if(active!==session||session.revision!==revision||!root.isConnected)return;
+  try{
+   const start=performance.now();let result;
+   do{
+    result=iterator.next();
+    if(result.done){session.loading=false;paint(session,true);return;}
+    if(result.value?.variant){session.variants.push(result.value.variant);dirty=true;
+     if(session.variants.length===1){paint(session);lastPaint=performance.now();dirty=false;setTimeout(run,0);return;}
+    }
+   }while(performance.now()-start<12);
+   if(dirty&&performance.now()-lastPaint>=150&&!swipe){paint(session,true);lastPaint=performance.now();dirty=false;}
+   setTimeout(run,0);
+  }catch(err){session.loading=false;if(session.variants.length){paint(session,true);const note=document.createElement('p');note.className='hint';note.textContent='Some additional outfits could not be loaded.';root.append(note);}else root.textContent='Unable to generate approved outfits.';console.error(err);}
+ }
  setTimeout(run,0);
 }
 document.addEventListener('click',e=>{
