@@ -563,6 +563,7 @@ function garmentOrderKey(role,code){
  return (hash^(hash>>>16))>>>0;
 }
 function primaryGarment(item){
+ if(item?.originalGarment)return primaryGarment(item.originalGarment);
  if(!item?.layerBase)return item;
  return item.layerBase.category==='Dresses'?item.layerBase:item.layerOuter;
 }
@@ -585,7 +586,7 @@ function compareRoleCodes(role,a,b,variants){
  for(const variant of variants)for(const garment of variant.garments){
   if(roleOf(garment)==='top'||group(garment.category)==='dress')garments.set(garment.item_code,garment);
  }
- return compareRoleGarments(role,garments.get(a),garments.get(b));
+ return compareRoleGarments(role,garments.get(a?.split('~tights~')[0]),garments.get(b?.split('~tights~')[0]))||garmentOrderKey(role,a)-garmentOrderKey(role,b);
 }
 function outfitOrderKey(variant){
  const key=variant.garments.map(g=>String(g.item_code)).sort().join('::');
@@ -602,13 +603,15 @@ let suppressAnchorClick=false;
 let lastClusterKey='';
 let lastConditionsKey=null;
 function clearAllLocks(){lockedRoles.clear();slotSelection={};previewNoneRoles.clear();}
-function removeFromOutfits(code){if(!code||code===NONE)return;excludedItemCodes.add(code);for(const role of SLOT_ORDER)if(slotSelection[role]===code){lockedRoles.delete(role);delete slotSelection[role];previewNoneRoles.delete(role)}results();}
+function removeFromOutfits(code){if(!code||code===NONE)return;excludedItemCodes.add(code);for(const role of SLOT_ORDER)if((slotSelection[role]===code||slotSelection[role]?.split('~tights~')[0]===code)){lockedRoles.delete(role);delete slotSelection[role];previewNoneRoles.delete(role)}results();}
 function restoreExcluded(){excludedItemCodes.clear();excludedLayerPairs.clear();results();}
 function removeLayerPair(code){excludedLayerPairs.add(code);lockedRoles.delete('top');delete slotSelection.top;results();}
 function paintExclusions(){const slot=byid('st-excluded');if(slot){const items=excludedItems();slot.innerHTML=(items.length||excludedLayerPairs.size)?'<div class="excluded-title-s">Removed for this outfit ('+items.length+')</div><div class="excluded-items-s">'+[...items.map(g=>'<button type="button" class="excluded-chip-s" data-st="restore-one" data-item-code="'+E(g.item_code)+'" aria-label="Restore '+E(g.name)+'">'+E(g.name)+' <span aria-hidden="true">↩</span></button>'),...[...excludedLayerPairs].map(code=>'<button type="button" class="excluded-chip-s" data-st="restore-pair" data-pair-code="'+E(code)+'">'+E(code.replace('layer:','').replace('+',' + '))+' ↩</button>')].join('')+'</div><button type="button" class="random-outfit-s" data-st="restore-excluded" style="margin-top:10px">Restore removed items</button>':'';}}
 function conditionsKey(){return JSON.stringify({activities:ST.activities.map(a=>[a.type,a.start,a.end,walkingSteps(a),insideOnly(a),a.mustInclude||[]]),source:travelSource,codes:travelSource?window.travelCodes?.(travelSource):null,date:ST.date,location:ST.location,weather:ST.weather});}
 function garmentFor(v,role){return v.garments.find(x=>roleOf(x)===role||(role==='top'&&group(x.category)==='dress'))||null}
-function itemCode(v,role){return garmentFor(v,role)?.item_code||''}
+function tightsForSlot(v,role){const g=garmentFor(v,role);return g&&(role==='bottom'||(role==='top'&&roleOf(g)==='dress'))?garmentFor(v,'tights'):null}
+function displayGarment(v,role){const g=garmentFor(v,role),t=tightsForSlot(v,role);return t?{...g,item_code:g.item_code+'~tights~'+t.item_code,underTights:t,originalGarment:g}:g}
+function itemCode(v,role){return displayGarment(v,role)?.item_code||''}
 function selectedCode(v,role){return itemCode(v,role)||(OPTIONAL_ROLES.has(role)?NONE:'')}
 function matchingLocks(g,omit=null){return g.variants.filter(v=>[...lockedRoles].every(r=>r===omit||!slotSelection[r]||selectedCode(v,r)===slotSelection[r]))}
 function optionsForSlot(g,role){const variants=matchingLocks(g,role);return role==='outer'&&slotSelection.top?.startsWith('layer:')&&variants.some(v=>selectedCode(v,'top')===slotSelection.top&&garmentFor(v,'top')?.layerBase?.category==='Dresses')?variants.filter(v=>selectedCode(v,'top')===slotSelection.top):variants}
@@ -625,7 +628,7 @@ function toggleLock(role){
 function randomAnchor(){
  const groups=build(),g=groups?.[ST.cluster];if(!g)return;
  const pool=new Map();
- for(const v of matchingLocks(g))for(const role of SLOT_ORDER){
+ for(const v of matchingLocks(g))for(const role of SLOT_ORDER.filter(r=>r!=='tights')){
   const code=itemCode(v,role);if(code&&!pool.has(code))pool.set(code,{role,code});
  }
  const choices=[...pool.values()];if(!choices.length)return;
@@ -706,16 +709,16 @@ function results(progressive=false){
   byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the 75°F comfort target; only the lower temperature is used for outfit eligibility.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
  const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
- const slots=SLOT_ORDER.map(role=>{
-  const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=garmentFor(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
+ const slots=SLOT_ORDER.filter(role=>role!=='tights').map(role=>{
+  const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=displayGarment(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
   if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
-  const current=previewNoneRoles.has(role)||(jacketRemoved&&['scarf','hat','gloves'].includes(role))?null:garmentFor(chosen,role),code=current?.item_code||NONE;
+  const current=previewNoneRoles.has(role)||(jacketRemoved&&['scarf','hat','gloves'].includes(role))?null:displayGarment(chosen,role),code=current?.item_code||NONE;
   const actualGarments=possible.filter(Boolean);
   const index=actualGarments.findIndex(x=>x.item_code===code);
   const count=actualGarments.length,canCycle=possible.length>1;
   const isLocked=lockedRoles.has(role);
   return '<div class="stylist-slot'+(isLocked?' locked-slot':'')+'" data-swipe-role="'+role+'" aria-label="'+labels[role]+(isLocked?', locked':'')+'"><div class="slot-head">'+labels[role]+'<button type="button" class="slot-lock-s" data-st="toggle-lock" data-role="'+role+'" aria-pressed="'+isLocked+'" aria-label="'+(isLocked?'Unlock ':'Lock ')+labels[role]+'">'+(isLocked?'Locked':'Lock')+'</button></div>'+
-   (current?'<div class="garment-wrap-s">'+((current.flagged===true||current.layerBase?.flagged===true||current.layerOuter?.flagged===true)?'<span class="stylist-flag-badge" aria-label="Flagged garment" title="Flagged">!</span>':'')+'<button type="button" class="exclude-garment-s" data-st="'+(current.layerBase?'exclude-pair':'exclude-item')+'" data-item-code="'+E(current.item_code)+'" aria-label="Remove '+E(current.name)+' from outfit choices" title="Remove for this outfit">×</button><button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(primaryGarment(current).item_code)+'" aria-label="View '+E(primaryGarment(current).name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y">'+(current.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" '+(current.layerBase.category==='Dresses'?'style="z-index:3" ':'')+'src="'+E(getimage(current.layerBase))+'" alt="'+E(current.layerBase.name)+'"><img draggable="false" class="layer-outer-s" '+(current.layerBase.category==='Dresses'?'style="z-index:1" ':'')+'src="'+E(getimage(current.layerOuter))+'" alt="'+E(current.layerOuter.name)+'"></div>':'<img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'">')+(current.layerBase?'':'<div class="name">'+E(current.name)+'</div>')+'</button>'+'</div>':'<div class="slot-empty">No '+(role==='bag'?'bag':role==='outer'?'jacket':labels[role].toLowerCase())+(role==='outer'&&noOuterWarning?'<div style="font-size:11px;line-height:1.35;color:#a65b21;margin-top:5px;font-weight:500">Temperature requirements not met</div>':'')+'</div>')+
+   (current?'<div class="garment-wrap-s">'+((current.flagged===true||current.layerBase?.flagged===true||current.layerOuter?.flagged===true||current.underTights?.flagged===true)?'<span class="stylist-flag-badge" aria-label="Flagged garment" title="Flagged">!</span>':'')+'<button type="button" class="exclude-garment-s" data-st="'+(current.layerBase?'exclude-pair':'exclude-item')+'" data-item-code="'+E(current.originalGarment?.item_code||current.item_code)+'" aria-label="Remove '+E(current.name)+' from outfit choices" title="Remove for this outfit">×</button><button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(primaryGarment(current).item_code)+'" aria-label="View '+E(primaryGarment(current).name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y">'+(current.layerBase?'<div class="layer-composite-s"><img draggable="false" class="layer-base-s" '+(current.layerBase.category==='Dresses'?'style="z-index:3" ':'')+'src="'+E(getimage(current.layerBase))+'" alt="'+E(current.layerBase.name)+'"><img draggable="false" class="layer-outer-s" '+(current.layerBase.category==='Dresses'?'style="z-index:1" ':'')+'src="'+E(getimage(current.layerOuter))+'" alt="'+E(current.layerOuter.name)+'"></div>':'<img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'">')+(current.underTights?'<div style="display:flex;align-items:center;justify-content:center;gap:5px;font-size:11px"><img style="width:34px;height:45px;object-fit:contain" src="'+E(getimage(current.underTights))+'" alt=""><span>+ '+E(current.underTights.name)+'</span></div>':'')+(current.layerBase?'':'<div class="name">'+E(current.name)+'</div>')+'</button>'+'</div>':'<div class="slot-empty">No '+(role==='bag'?'bag':role==='outer'?'jacket':labels[role].toLowerCase())+(role==='outer'&&noOuterWarning?'<div style="font-size:11px;line-height:1.35;color:#a65b21;margin-top:5px;font-weight:500">Temperature requirements not met</div>':'')+'</div>')+
    (!canCycle?'':'<div class="slot-controls"><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="-1" '+(!canCycle?'disabled':'')+' aria-label="Previous '+labels[role]+'">‹</button><small>'+(current&&index>=0?(index+1)+' / '+count:'')+'</small><button type="button" data-st="cycle-slot" data-role="'+role+'" data-step="1" '+(!canCycle?'disabled':'')+' aria-label="Next '+labels[role]+'">›</button></div>')+'</div>';
  }).join('');
  // During background generation, retain the live garment nodes and snapshot button.
