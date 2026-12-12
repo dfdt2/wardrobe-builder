@@ -262,7 +262,7 @@ const ROLE=(c,g)=>{const role=g?roleOf(g):c==='Tops'?'top':(['Pants','Skirts'].i
 const TRAINABLE=new Set(['bottom|top','shoes|top','bottom|shoes','bottom|outer','outer|top','dress|outer','dress|shoes','bag|top','bag|outer','bag|dress','hat|outer','gloves|outer','gloves|top','hat|top','outer|scarf','scarf|top','dress|scarf','hat|scarf','gloves|scarf','gloves|hat','belt|bottom','belt|top','bottom|tights','dress|tights','hair|top']);
 const trainedPairType=(a,b)=>pairTrainable(a,b);
 function trainerEligible(a,b){return trainedPairType(a,b)&&homePairAllowed(a,b)&&sharedTrainableActivity(a,b)}
-function validatedPair(a,b){const layeredDress=a?.layerBase?.category==='Dresses'?a:b?.layerBase?.category==='Dresses'?b:null;const jacket=layeredDress===a?b:a;if(layeredDress&&roleOf(jacket)==='outer')return [layeredDress.layerBase,layeredDress.layerOuter].every(g=>trainerEligible(g,jacket)&&state.pairs[[g.item_code,jacket.item_code].sort().join('::')]===true);if(a?.layerBase)return (a.layerBase.category!=='Dresses'||validatedPair(a.layerBase,b))&&validatedPair(a.layerOuter,b);if(b?.layerBase)return (b.layerBase.category!=='Dresses'||validatedPair(a,b.layerBase))&&validatedPair(a,b.layerOuter);const key=[a.item_code,b.item_code].sort().join('::');return trainedPairType(a,b)?trainerEligible(a,b)&&state.pairs[key]===true:state.pairs[key]!==false}
+function validatedPair(a,b){const layeredDress=a?.layerBase?.category==='Dresses'?a:b?.layerBase?.category==='Dresses'?b:null;const jacket=layeredDress===a?b:a;if(layeredDress&&roleOf(jacket)==='outer')return [layeredDress.layerBase,layeredDress.layerOuter].every(g=>trainerEligible(g,jacket)&&state.pairs[[g.item_code,jacket.item_code].sort().join('::')]===true);if(a?.layerBase)return (a.layerBase.category!=='Dresses'||validatedPair(a.layerBase,b))&&validatedPair(a.layerOuter,b);if(b?.layerBase)return (b.layerBase.category!=='Dresses'||validatedPair(a,b.layerBase))&&validatedPair(a,b.layerOuter);const key=[a.item_code,b.item_code].sort().join('::');const requiredCross=TRAINABLE.has([ROLE(a.category,a),ROLE(b.category,b)].sort().join('|'));if(requiredCross&&(mandatoryCandidate(a)||mandatoryCandidate(b)))return state.pairs[key]===true;return trainedPairType(a,b)?trainerEligible(a,b)&&state.pairs[key]===true:state.pairs[key]!==false}
 function compatibleSet(items){return items.every((x,i)=>items.slice(i+1).every(y=>validatedPair(x,y)))}
 function hasOccasion(g,type){return (g.occasions||[]).some(o=>String(o).trim().toLowerCase()===String(type).trim().toLowerCase())}
 // A complete base outfit is either top + pants/skirt + shoes, or dress + shoes.
@@ -439,7 +439,7 @@ function* buildUncached(){
    if(role==='shoe'&&!choices.length)return null;
    // A no-jacket look cannot acquire weather accessories.
    if(!picked.outer&&['scarf','gloves','hat'].includes(role))choices=[null];
-   if(role==='hat'&&picked.outer)choices=choices.filter(g=>!g||(trainerEligible(g,picked.outer)&&pair(g,picked.outer)));
+   if(role==='hat'&&picked.outer)choices=choices.filter(g=>!g&&true||!!g&&pair(g,picked.outer));
    const forced=fixed.get(role);
    if(forced!==undefined)choices=choices.filter(x=>optionCode(x)===forced);
    for(const item of choices){
