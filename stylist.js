@@ -47,7 +47,7 @@ function hasOutfitSeason(garment,season){return (Array.isArray(garment.seasons)?
 const sourceItems=()=>{
  const season=outfitSeason(ST.date);
  const codes=travelSource?new Set(window.travelCodes?.(travelSource)||[]):null;
- return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&hasOutfitSeason(g,season));
+ return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&(hasOutfitSeason(g,season)||mandatoryCandidate(g)));
 };
 const excludedItemCodes=new Set();
 const excludedLayerPairs=new Set(); // Session-only, never persisted.
@@ -69,7 +69,7 @@ function requirementMatch(g,r){
 }
 function actualItems(items){return items.flatMap(g=>g.layerBase?[g.layerBase,g.layerOuter]:[g]);}
 function mandatoryCandidate(g){return requirements().some(r=>requirementMatch(g,r));}
-function meetsRequirements(items){const real=actualItems(items);return requirements().every(r=>real.some(g=>requirementMatch(g,r)))&&real.every(g=>hasOutfitSeason(g,outfitSeason(ST.date))&&ST.activities.every(a=>hasOccasion(g,a.type)));}
+function meetsRequirements(items){const real=actualItems(items);return requirements().every(r=>real.some(g=>requirementMatch(g,r)))&&real.every(g=>!(!hasOutfitSeason(g,outfitSeason(ST.date))||ST.activities.some(a=>!hasOccasion(g,a.type)))||mandatoryCandidate(g));}
 function mustLabel(r){return r.code?(state.items.find(g=>g.item_code===r.code)?.name||r.code):[...Object.entries(r.filters||{}).flatMap(([k,v])=>v.length?[v.join(r.within?.[k]==='AND'?' AND ':' OR ')]:[]),...Object.entries(r.excluded||{}).flatMap(([k,v])=>v.map(x=>'NOT '+x)),...(r.min!=null||r.max!=null?['Warmth '+(r.min??'any')+'–'+(r.max??'any')+'°F']:[])].join(r.between==='OR'?' · OR · ':' · ');}
 function mustControls(a,i){if(!a.mustInclude?.length)return '';return '<div style="grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+ (a.mustInclude||[]).map((r,j)=>'<button type="button" class="tiny" data-st="must-remove" data-index="'+i+'" data-requirement="'+j+'" aria-label="Remove '+E(mustLabel(r))+'">'+E(mustLabel(r))+' ×</button>').join('')+'</div>';}
 function openMustPicker(index){
@@ -301,10 +301,10 @@ function* buildUncached(){
  const by={top:[],bottom:[],dress:[],shoe:[],outer:[],bag:[],scarf:[],gloves:[],hat:[],belt:[],tights:[],jewelry:[],hair:[]};
  for(const garment of sourceItems()){
   const role=roleOf(garment);
-  if(!role||ST.activities.some(a=>!hasOccasion(garment,a.type)))continue;
+  if(!role||(!mandatoryCandidate(garment)&&ST.activities.some(a=>!hasOccasion(garment,a.type))))continue;
   if(excludeShorts&&garment.subcategory==='Shorts')continue;
   if(excludeRainSensitive&&rainSensitiveGarment(garment))continue;
-  if(['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
+  if(!mandatoryCandidate(garment)&&['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
   if(role==='shoe'){
    if(excludeOpenToe&&['sandals','sandal heels'].includes(String(garment.subcategory||'').trim().toLowerCase()))continue;
    if(requiredWalkingSteps>0&&(shoeComfortSteps(garment)===null||shoeComfortSteps(garment)<requiredWalkingSteps))continue;
