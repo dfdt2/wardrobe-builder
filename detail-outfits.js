@@ -53,7 +53,7 @@ function* build(anchor,locks={}){
     const shirt=picked.top?.layerOuter||picked.top;
     choices=choices.filter(x=>!x||(picked.bottom&&beltBottomAllowed(picked.bottom)&&pairTrainable(x,picked.bottom)&&approved(x,picked.bottom)&&shirt?.category==='Tops'&&pairTrainable(x,shirt)&&approved(x,shirt)));
    }
-   if(r==='tights')choices=choices.filter(x=>!x||picked.bottom||isDress(picked.top));
+   if(r==='tights'){const garment=picked.bottom||(isDress(picked.top)?(picked.top.layerBase||picked.top):null);choices=choices.filter(t=>!t||(garment&&pairTrainable(t,garment)&&approved(t,garment)&&(!picked.shoe||(pairTrainable(t,picked.shoe)&&approved(t,picked.shoe)))));}
    if(r==='hair')choices=choices.filter(x=>!x|| (visible(picked.top).some(g=>g.category==='Tops'||coverupRole(g)==='top')&&visible(picked.top).filter(g=>g.category==='Tops'||coverupRole(g)==='top').every(g=>pairTrainable(g,x)&&approved(g,x))));
    if(r===forcedRole)choices=choices.filter(x=>code(x)===forcedCode);
    if(r==='top'&&fixedTop)choices=choices.filter(x=>code(x)===fixedTop);
