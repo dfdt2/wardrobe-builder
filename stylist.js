@@ -10,7 +10,8 @@ const workSelected=()=>ST.activities.some(a=>a.type==='Work');
 const TYPES=WARDROBE_OCCASIONS;
 const SHORTS_MIN_F=60;
 const RAIN_MIST_MAX_MM_H=0.2;
-window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:75,tolerance:1,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:1,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+const COMFORT_TARGET=window.wardrobeStylistRules.target;
 const ACTIVITY_DEFAULT_TIMES={
  Work:[9,17],Daily:[9,17],Date:[9,17],Business:[9,17],
  Home:[18,24],Party:[20,24],Dressy:[20,24],
@@ -184,13 +185,13 @@ function accessoryRole(g){if(g.category!=='Other')return null;return ({Hats:'hat
 function roleOf(g){return accessoryRole(g)||group(g.category)}
 function warmth(g){return g?.layerBase?warmth(g.layerBase)+warmth(g.layerOuter):estimatedClo(g)*25} // °F contribution is a heuristic, not a physical conversion
 // Each garment contributes its full estimated warmth directly.
-// Estimated comfort temperature = 75°F - sum(garment warmth).
+// Estimated comfort temperature = comfort target - sum(garment warmth).
 // A coat may be worn or removed across scheduled hours; no fractional
 // insulation, fixed baseline subtraction, or temperature-dependent bonus.
 function effectiveWarmth(raw){return raw}
 function comfortError(temp,baseWarmth,extraWarmth=0,coatWarmth=0){
- const without=Math.abs(temp+baseWarmth+extraWarmth-75);
- const withCoat=coatWarmth>0?Math.abs(temp+baseWarmth+extraWarmth+coatWarmth-75):Infinity;
+ const without=Math.abs(temp+baseWarmth+extraWarmth-COMFORT_TARGET);
+ const withCoat=coatWarmth>0?Math.abs(temp+baseWarmth+extraWarmth+coatWarmth-COMFORT_TARGET):Infinity;
  return Math.min(without,withCoat);
 }
 // Evaluate removable layers separately at each scheduled hour.
@@ -199,7 +200,7 @@ function comfortError(temp,baseWarmth,extraWarmth=0,coatWarmth=0){
 // stay on indoors or during a warmer part of the same schedule.
 function layeredComfortError(temp,base,coat=null,scarf=null,gloves=null,hat=null,removable=0){
  if(removable)return Math.min(layeredComfortError(temp,base,coat,scarf,gloves,hat,0),layeredComfortError(temp,base-removable,coat,scarf,gloves,hat,0));
- let best=Math.abs(temp+base-75);
+ let best=Math.abs(temp+base-COMFORT_TARGET);
  if(coat){
   const coatBase=base+warmth(coat);
   const extras=[scarf,gloves,hat].filter(Boolean);
@@ -207,7 +208,7 @@ function layeredComfortError(temp,base,coat=null,scarf=null,gloves=null,hat=null
    let added=0;
    for(let i=0;i<extras.length;i++)if(mask&(1<<i))added+=warmth(extras[i]);
    // An open jacket retains 80% of its estimated warmth.
-   best=Math.min(best,Math.abs(temp+coatBase+added-75),Math.abs(temp+base+0.8*warmth(coat)+added-75));
+   best=Math.min(best,Math.abs(temp+coatBase+added-COMFORT_TARGET),Math.abs(temp+base+0.8*warmth(coat)+added-COMFORT_TARGET));
   }
  }
  return best;
@@ -342,7 +343,7 @@ function* buildUncached(){
  // compatibility can only make the bound larger, never discard a valid outfit.
  const maxWarmth=role=>Math.max(0,...allOptions[role].filter(Boolean).map(warmth));
  const roleWarmthMax={bottom:maxWarmth('bottom'),shoe:maxWarmth('shoe'),outer:maxWarmth('outer'),scarf:maxWarmth('scarf'),gloves:maxWarmth('gloves'),hat:maxWarmth('hat'),belt:0,tights:maxWarmth('tights')};
- const coldLimit=coldest===null?null:75-comfortTolerance()-coldest;
+ const coldLimit=coldest===null?null:COMFORT_TARGET-comfortTolerance()-coldest;
  const permits=(items,candidate)=>{
   if(!candidate)return true;
   // Belts require a positive Trainer vote with the chosen pants, even when
@@ -406,7 +407,7 @@ function* buildUncached(){
     const coat=picked.outer;
     // Match all selected insulating garments to the coldest scheduled temperature.
     const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
-    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-75)]:[];
+    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-COMFORT_TARGET)]:[];
     if(!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
     const score=Math.max(0,100-Math.round((errors.length?errors.reduce((sum,e)=>sum+e,0)/errors.length:0)*4));
     return {garments:selected.filter(Boolean).slice(),score,layer:coat||null};
@@ -725,11 +726,11 @@ function results(progressive=false){
  const accessoryWarmth=displayedGarments.filter(g=>['scarf','gloves','hat'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
  const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
   const coreWarmth=displayedGarments.filter(g=>['top','dress','bottom','shoe'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
-  byid('st-count').textContent='Outfit comfort: '+(75-fullWarmth).toFixed(1)+'–'+(75-coreWarmth).toFixed(1)+'°F';
+  byid('st-count').textContent='Outfit comfort: '+(COMFORT_TARGET-fullWarmth).toFixed(1)+'–'+(COMFORT_TARGET-coreWarmth).toFixed(1)+'°F';
   if(outfitJob)byid('st-count').textContent+=' · Finding more outfits…';
-  byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the 75°F comfort target; only the lower temperature is used for outfit eligibility.';
+  byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the '+COMFORT_TARGET+'°F comfort target; only the lower temperature is used for outfit eligibility.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
- const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-75)>comfortTolerance();})();
+ const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-COMFORT_TARGET)>comfortTolerance();})();
  const slots=SLOT_ORDER.filter(role=>role!=='tights').map(role=>{
   const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=displayGarment(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
   if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
