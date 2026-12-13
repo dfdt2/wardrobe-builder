@@ -282,6 +282,7 @@ renderSettings=function(m){
  // The cloud database is the intended source of truth. Keep maintenance tools out of the main UI.
  m.innerHTML=`<section class="page" style="max-width:650px;margin:auto">
  <div class="detailsrow" style="margin-bottom:20px"><label>App version</label><span id="app-version" style="font-variant-numeric:tabular-nums">${esc(window.wardrobeAppVersion||'Unknown')}</span></div>
+ <div style="margin:-8px 0 24px"><button class="secondary" type="button" id="app-update" style="width:100%;padding:12px">Check for updates</button><p id="app-update-status" class="hint" role="status" aria-live="polite"></p><button class="secondary" type="button" id="app-refresh" style="width:100%;padding:12px">Force refresh app</button></div>
  <h2>Wardrobe sync</h2>
  <p class="hint">Supabase is your primary wardrobe. Update this device with the latest cloud garments and compatibility decisions.</p>
  <button class="primary" type="button" id="cloudload" style="width:100%;padding:15px;font-size:16px">Update wardrobe</button>
@@ -304,6 +305,19 @@ renderSettings=function(m){
  </details>
  ${window.wardrobeAppRules?window.wardrobeAppRules():''}
  </section>`;
+ const updateStatus=document.getElementById('app-update-status');
+ const freshUrl=()=>{const u=new URL(location.href);u.searchParams.set('_app_refresh',Date.now().toString());return u;};
+ const reloadApp=()=>{if(cloud.saving||cloud.dirty||cloud.queued||localStorage.getItem('wardrobe-sync-pending')==='1'){updateStatus.textContent='Wardrobe changes are still syncing. Retry after they finish.';return;}location.replace(freshUrl().href);};
+ document.getElementById('app-refresh').onclick=reloadApp;
+ document.getElementById('app-update').onclick=async e=>{
+ const btn=e.currentTarget;btn.disabled=true;updateStatus.textContent='Checking published version…';
+ try{const response=await fetch(freshUrl(),{cache:'no-store'});if(!response.ok)throw Error('Published app unavailable');const html=await response.text();const latest=html.match(/APP_VERSION\s*=\s*['"]([\d.]+)['"]/)?.[1];if(!latest)throw Error('Version not found');const current=window.wardrobeAppVersion;const a=latest.split('.').map(Number),b=String(current).split('.').map(Number);let comparison=0;for(let i=0;i<Math.max(a.length,b.length);i++){comparison=(a[i]||0)-(b[i]||0);if(comparison)break;}
+ if(comparison>0){updateStatus.textContent='Version '+latest+' available. Refreshing…';reloadApp();}
+ else if(comparison<0){updateStatus.textContent='Published version '+latest+' is older than this device. Deployment may still be propagating.';}
+ else updateStatus.textContent='Up to date · '+latest;
+ }catch(err){updateStatus.textContent='Could not check updates. You can still try Force refresh app.';}finally{btn.disabled=false;}
+ };
+
 };
 document.addEventListener('click',async e=>{const id=e.target.closest('button')?.id;if(!id?.startsWith('cloud'))return;try{if(id==='cloudsave'){let url=document.getElementById('cloudurl').value.trim().replace(/\/$/,'');let key=document.getElementById('cloudkey').value.trim();if(!/^https:\/\/.+\.supabase\.co$/.test(url)||!key)throw Error('Enter a valid Supabase project URL and key.');localStorage.setItem(CFGKEY,JSON.stringify({url,key}));cloud.client=null;message('Connection settings saved.');}else if(id==='cloudlogin')await login();else if(id==='cloudsignup')await signup();else if(id==='cloudlogout'){await getClient().auth.signOut();cloud.user=null;cloud.ready=false;localStorage.removeItem('wardrobe-sync-user');message('Signed out.');}else if(id==='cloudupload')await uploadAll();else if(id==='cloudload'){if(localStorage.getItem('wardrobe-sync-pending')==='1'||cloud.dirty||cloud.saving||cloud.queued){message('Unsynced local changes detected. Sync must finish before updating from Supabase; this prevents overwriting local edits.');return}if(confirm('Update this device from Supabase? This replaces the local wardrobe with the current cloud records.'))await loadAll()}}catch(err){message('Error: '+err.message)}});
 // Track existing session when visiting settings.
