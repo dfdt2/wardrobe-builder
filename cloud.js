@@ -74,7 +74,11 @@ window.replaceWardrobeGarmentImage=async function(itemCode,webpDataUrl){
  garment._storage_path=path;
  garment.image_path=publicUrl.publicUrl;
  if(cloud.baselineGarments[itemCode])cloud.baselineGarments[itemCode].image_path=path;
- persist();
+ // The photo is already committed in Supabase. A full local cache must not
+ // turn a successful cloud save into a failed photo edit.
+ try{localStorage.setItem(KEY,JSON.stringify({items:state.items,pairs:state.pairs}));}
+ catch(error){console.warn('Photo saved in Supabase; local cache not updated',error);}
+ window.dispatchEvent(new Event('wardrobe:photo-saved'));
  // An old owned image can be removed only after successful replacement.
  if(typeof oldPath==='string'&&oldPath.startsWith(uid+'/')&&oldPath!==path){
   await sb.storage.from('garment-images').remove([oldPath]).catch(()=>{});
