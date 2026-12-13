@@ -214,7 +214,7 @@ function layeredComfortError(temp,base,coat=null,scarf=null,gloves=null,hat=null
 }
 function scheduleHours(){const out=new Set();for(const a of ST.activities)for(let h=a.start;h<a.end;h++)out.add(h);return [...out].sort((a,b)=>a-b)}
 function scheduledTemperatures(){
- const indoorTemp=({Winter:68,Spring:70,Summer:72,Fall:70})[outfitSeason(ST.date)];
+ const indoorTemp=({Winter:65,Spring:70,Summer:75,Fall:70})[outfitSeason(ST.date)];
  return scheduleHours().flatMap(h=>{
   const activities=ST.activities.filter(a=>h>=a.start&&h<a.end);
   return [...(activities.some(insideOnly)?[indoorTemp]:[]),...(activities.some(a=>!insideOnly(a))?[ST.weather?.[h]?.temp]:[])];
