@@ -10,7 +10,7 @@ const workSelected=()=>ST.activities.some(a=>a.type==='Work');
 const TYPES=WARDROBE_OCCASIONS;
 const SHORTS_MIN_F=60;
 const RAIN_MIST_MAX_MM_H=0.2;
-window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.6,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.2,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
 const COMFORT_TARGET=window.wardrobeStylistRules.target;
 const HOT_THRESHOLD=72;
 const HOT_MAX_WARMTH=5;
@@ -43,7 +43,7 @@ const iso=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1)
 const defaultDate=()=>{const d=new Date();if(d.getHours()>=21)d.setDate(d.getDate()+1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 const dateLabel=v=>{const d=new Date();d.setDate(d.getDate()+1);const tomorrow=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');return v===iso()?'Today':v===tomorrow?'Tomorrow':new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})};
 let currentOutfitCodes=[],currentTravelSlots=[],travelContext=null,travelSource='',normalSession=null;
-function comfortTolerance(){return requirements().length?5:travelSource?2.6:window.wardrobeStylistRules.tolerance;}
+function comfortTolerance(){return requirements().length?4.4:travelSource?2.2:window.wardrobeStylistRules.tolerance;}
 // Northern Hemisphere astronomical season boundaries (calendar-day approximation).
 function outfitSeason(date){
  const day=Number(date.slice(5,7))*100+Number(date.slice(8,10));
@@ -679,7 +679,7 @@ function randomAnchor(){
  results();
 }
 function emptyReason(){
- if(requirements().length)return 'No outfit satisfies all Must Include requirements, approved pairings, and the ±5°F temperature tolerance. Try removing a requirement or changing the schedule.';
+ if(requirements().length)return 'No outfit satisfies all Must Include requirements, approved pairings, and the ±4.4°F temperature tolerance. Try removing a requirement or changing the schedule.';
  const work=ST.activities.map(a=>a.type);
  const tops=sourceItems().filter(x=>group(x.category)==='top'&&work.every(t=>hasOccasion(x,t)));
  const bottoms=sourceItems().filter(x=>group(x.category)==='bottom'&&work.every(t=>hasOccasion(x,t)));
