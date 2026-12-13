@@ -623,10 +623,18 @@ function renderGarmentCard(current,role){
  const key=role+':'+current.item_code;
  const front=pair?.find(g=>g.item_code===stackForeground.get(key))||primary;
  const flag=(current.flagged===true||pair?.some(g=>g.flagged===true))?'<span class="stylist-flag-badge" aria-label="Flagged garment" title="Flagged">!</span>':'';
- const remove='<button type="button" class="exclude-garment-s" style="z-index:6" data-st="exclude-item" data-item-code="'+E(front.item_code)+'" aria-label="Remove '+E(front.name)+' from outfit choices" title="Remove for this outfit">×</button>';
+ const remove=(style='')=>'<button type="button" class="exclude-garment-s" style="z-index:6;'+style+'" data-st="exclude-item" data-item-code="'+E(front.item_code)+'" aria-label="Remove '+E(front.name)+' from outfit choices" title="Remove for this outfit">×</button>';
  const action=g=>g.item_code===front.item_code?'open-item':'raise-layer';
- const body=pair?'<div class="garment-s"><div class="layer-composite-s">'+pair.map((g,i)=>'<img draggable="false" role="button" tabindex="0" class="'+(i?'layer-outer-s':'layer-base-s')+'" style="pointer-events:auto;cursor:pointer;z-index:'+(g===front?3:1)+'" data-st="'+action(g)+'" data-stack-key="'+E(key)+'" data-item-code="'+E(g.item_code)+'" aria-label="'+(g===front?'View ':'Bring forward ')+E(g.name)+'" src="'+E(getimage(g))+'" alt="'+E(g.name)+'">').join('')+'</div></div>':'<button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(front.item_code)+'" aria-label="View '+E(front.name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y"><img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'"><div class="name">'+E(current.name)+'</div></button>';
- return '<div class="garment-wrap-s">'+flag+remove+body+'</div>';
+ const layer=(g,i)=>{
+  const isFront=g.item_code===front.item_code;
+  const side=i?'layer-outer-s':'layer-base-s';
+  const photo='<img draggable="false" role="button" tabindex="0" style="inset:0;width:100%!important;height:100%!important;pointer-events:auto;cursor:pointer" data-st="'+action(g)+'" data-stack-key="'+E(key)+'" data-item-code="'+E(g.item_code)+'" aria-label="'+(isFront?'View ':'Bring forward ')+E(g.name)+'" src="'+E(getimage(g))+'" alt="'+E(g.name)+'">';
+  // Rotate the photo and its remove control together, keeping the glyph upright.
+  const control=isFront?remove('top:5px;right:5px;transform:rotate('+(i?-5:5)+'deg)'):'';
+  return '<div class="'+side+'" style="position:absolute;top:5%;width:72%;height:90%;z-index:'+(isFront?3:1)+'">'+photo+control+'</div>';
+ };
+ const body=pair?'<div class="garment-s"><div class="layer-composite-s">'+pair.map(layer).join('')+'</div></div>':'<button type="button" class="garment-s" data-st="open-item" data-item-code="'+E(front.item_code)+'" aria-label="View '+E(front.name)+' details" style="-webkit-touch-callout:none;touch-action:pan-y"><img draggable="false" style="-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none" src="'+E(getimage(current))+'" alt="'+E(current.name)+'"><div class="name">'+E(current.name)+'</div></button>';
+ return '<div class="garment-wrap-s">'+flag+(pair?'':remove())+body+'</div>';
 }
 document.addEventListener('keydown',e=>{if(state.page==='stylist'&&e.target.matches('.layer-composite-s img[data-st]')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}});
 let slotSelection={};
