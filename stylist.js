@@ -10,7 +10,7 @@ const workSelected=()=>ST.activities.some(a=>a.type==='Work');
 const TYPES=WARDROBE_OCCASIONS;
 const SHORTS_MIN_F=60;
 const RAIN_MIST_MAX_MM_H=0.2;
-window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:1,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.6,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
 const COMFORT_TARGET=window.wardrobeStylistRules.target;
 const HOT_THRESHOLD=72;
 const HOT_MAX_WARMTH=5;
