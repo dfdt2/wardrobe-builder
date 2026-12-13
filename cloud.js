@@ -12,7 +12,7 @@ if(x._storage_path)o.image_path=x._storage_path;for(let k of ['image_path'])if(o
 // One-time metadata migration for the long/short-sleeve split and thin layering tops.
 // The cloud snapshot remains the baseline so auto-sync sends only these modified fields.
 function upgradeTopMetadata(items){
- const thinIntimissimi={'TOP-008':.080,'TOP-014':.090,'TOP-018':.080,'TOP-043':.090,'TOP-097':.090,'TOP-124':.090};
+ const thinIntimissimi={'TOP-014':.090,'TOP-018':.080,'TOP-043':.090,'TOP-097':.090,'TOP-124':.090};
  // Apply the user's corrected top warmth values if the cloud still has
  // the original estimates. Leave any later, manually changed value alone.
  const warmthCorrections={
