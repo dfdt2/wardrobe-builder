@@ -45,10 +45,12 @@ function outfitSeason(date){
  return day>=1221||day<320?'Winter':day<621?'Spring':day<922?'Summer':'Fall';
 }
 function hasOutfitSeason(garment,season){return (Array.isArray(garment.seasons)?garment.seasons:String(garment.seasons||'').split(',')).some(v=>String(v).trim().toLowerCase()===season.toLowerCase());}
+// Seasonal tags restrict outdoor schedules only; mixed schedules retain them.
+const seasonEligible=(garment,season=outfitSeason(ST.date))=>ST.activities.length>0&&ST.activities.every(insideOnly)||hasOutfitSeason(garment,season);
 const sourceItems=()=>{
  const season=outfitSeason(ST.date);
  const codes=travelSource?new Set(window.travelCodes?.(travelSource)||[]):null;
- return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&(hasOutfitSeason(g,season)||mandatoryCandidate(g)));
+ return state.items.filter(g=>!window.isWardrobeArchived?.(g)&&(!codes||codes.has(g.item_code))&&(seasonEligible(g,season)||mandatoryCandidate(g)));
 };
 const excludedItemCodes=new Set();
 const excludedLayerPairs=new Set(); // Session-only, never persisted.
@@ -70,7 +72,7 @@ function requirementMatch(g,r){
 }
 function actualItems(items){return items.flatMap(g=>g.layerBase?[g.layerBase,g.layerOuter]:[g]);}
 function mandatoryCandidate(g){return requirements().some(r=>requirementMatch(g,r));}
-function meetsRequirements(items){const real=actualItems(items);return requirements().every(r=>real.some(g=>requirementMatch(g,r)))&&real.every(g=>!(!hasOutfitSeason(g,outfitSeason(ST.date))||ST.activities.some(a=>!hasOccasion(g,a.type)))||mandatoryCandidate(g));}
+function meetsRequirements(items){const real=actualItems(items);return requirements().every(r=>real.some(g=>requirementMatch(g,r)))&&real.every(g=>!(!seasonEligible(g)||ST.activities.some(a=>!hasOccasion(g,a.type)))||mandatoryCandidate(g));}
 function mustLabel(r){return r.code?(state.items.find(g=>g.item_code===r.code)?.name||r.code):[...Object.entries(r.filters||{}).flatMap(([k,v])=>v.length?[v.join(r.within?.[k]==='AND'?' AND ':' OR ')]:[]),...Object.entries(r.excluded||{}).flatMap(([k,v])=>v.map(x=>'NOT '+x)),...(r.min!=null||r.max!=null?['Warmth '+(r.min??'any')+'–'+(r.max??'any')+'°F']:[])].join(r.between==='OR'?' · OR · ':' · ');}
 function mustControls(a,i){if(!a.mustInclude?.length)return '';return '<div style="grid-column:1/-1;display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+ (a.mustInclude||[]).map((r,j)=>'<button type="button" class="tiny" data-st="must-remove" data-index="'+i+'" data-requirement="'+j+'" aria-label="Remove '+E(mustLabel(r))+'">'+E(mustLabel(r))+' ×</button>').join('')+'</div>';}
 function openMustPicker(index){
@@ -333,7 +335,7 @@ function* buildUncached(){
  for(const role of roles)allOptions[role].sort((a,b)=>compareRoleGarments(role,a,b));
  const required=requirements();
  const optionMatches=(item,r)=>item&&actualItems([item]).some(g=>requirementMatch(g,r));
- const normalOption=item=>!item||actualItems([item]).every(g=>hasOutfitSeason(g,outfitSeason(ST.date))&&ST.activities.every(a=>hasOccasion(g,a.type)));
+ const normalOption=item=>!item||actualItems([item]).every(g=>seasonEligible(g)&&ST.activities.every(a=>hasOccasion(g,a.type)));
  if(required.length)for(const role of roles)allOptions[role].sort((a,b)=>Number(normalOption(b))-Number(normalOption(a))||Number(required.some(r=>optionMatches(b,r)))-Number(required.some(r=>optionMatches(a,r))));
  const suffix=required.map(r=>roles.map((_,i)=>roles.slice(i).some(role=>allOptions[role].some(g=>optionMatches(g,r)))));
  const optionCode=item=>item?.item_code||NONE;
