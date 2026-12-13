@@ -43,7 +43,7 @@ const iso=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1)
 const defaultDate=()=>{const d=new Date();if(d.getHours()>=21)d.setDate(d.getDate()+1);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 const dateLabel=v=>{const d=new Date();d.setDate(d.getDate()+1);const tomorrow=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');return v===iso()?'Today':v===tomorrow?'Tomorrow':new Date(v+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})};
 let currentOutfitCodes=[],currentTravelSlots=[],travelContext=null,travelSource='',normalSession=null;
-function comfortTolerance(){return requirements().length?5:travelSource?2:window.wardrobeStylistRules.tolerance;}
+function comfortTolerance(){return requirements().length?5:travelSource?2.6:window.wardrobeStylistRules.tolerance;}
 // Northern Hemisphere astronomical season boundaries (calendar-day approximation).
 function outfitSeason(date){
  const day=Number(date.slice(5,7))*100+Number(date.slice(8,10));
