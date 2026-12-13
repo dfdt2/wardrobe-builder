@@ -199,28 +199,31 @@ async function drain(){
         }
       }
     }
-    const {data:items,error:readerr}=await sb.from('garments').select('id,item_code').eq('owner_id',user.id);
-    if(readerr)throw readerr;
+    const changedKeys=Object.keys(snapshot.pairs).filter(k=>cloud.recovering||snapshot.pairs[k]!==cloud.baselinePairs[k]);
+    const removed=Object.keys(cloud.baselinePairs).filter(k=>!(k in snapshot.pairs));
+    let pairCount=window.wardrobeCloudCount??Object.keys(snapshot.pairs).length;
+    if(changedKeys.length||removed.length){
+    const items=await fetchAllRows(sb,'garments','id,item_code',user.id);
     const ids=Object.fromEntries(items.map(x=>[x.item_code,x.id]));
-    const pairs=Object.entries(snapshot.pairs).map(([key,v])=>{
+    const pairs=changedKeys.map(key=>{const v=snapshot.pairs[key];
       const [a,b]=key.split('::').map(k=>ids[k]);
       if(!a||!b)return null;
       const [garment_a_id,garment_b_id]=[a,b].sort();
       return {owner_id:user.id,garment_a_id,garment_b_id,decision:v};
     }).filter(Boolean);
-    if(pairs.length){const {error}=await sb.from('compatibility').upsert(pairs,{onConflict:'owner_id,garment_a_id,garment_b_id'});if(error)throw error;}
-    // Respect removal of a previous decision without deleting unrelated wardrobe data.
-    const current=new Set(pairs.map(p=>p.garment_a_id+'::'+p.garment_b_id));
-    const existing=await fetchAllRows(sb,'compatibility','id,garment_a_id,garment_b_id',user.id);
-    const removed=Object.keys(cloud.baselinePairs).filter(k=>!(k in snapshot.pairs));
+    for(let i=0;i<pairs.length;i+=250){const {error}=await sb.from('compatibility').upsert(pairs.slice(i,i+250),{onConflict:'owner_id,garment_a_id,garment_b_id'});if(error)throw error;}
+    const existing=removed.length?await fetchAllRows(sb,'compatibility','id,garment_a_id,garment_b_id',user.id):[];
     const removedIds=new Set(removed.map(k=>k.split('::').map(code=>ids[code]).sort().join('::')));
     const obsolete=existing.filter(p=>removedIds.has(p.garment_a_id+'::'+p.garment_b_id)).map(p=>p.id);
-    if(obsolete.length){const {error}=await sb.from('compatibility').delete().eq('owner_id',user.id).in('id',obsolete);if(error)throw error;}
+    for(let i=0;i<obsolete.length;i+=250){const {error}=await sb.from('compatibility').delete().eq('owner_id',user.id).in('id',obsolete.slice(i,i+250));if(error)throw error;}
+    pairCount=Object.keys(snapshot.pairs).length;
+    }
+    cloud.recovering=false;
     cloud.baselinePairs={...snapshot.pairs};
     cloud.baselineGarments=Object.fromEntries(snapshot.items.map(x=>[x.item_code,x]));
     if(JSON.stringify(state.pairs)===JSON.stringify(snapshot.pairs) && JSON.stringify(state.items.map(safeGarment))===JSON.stringify(snapshot.items)){cloud.dirty=false;localStorage.removeItem('wardrobe-sync-pending');}
     else cloud.queued=true;
-    reportCloudCount(existing.length-obsolete.length+Math.max(0,pairs.length-existing.filter(p=>current.has(p.garment_a_id+'::'+p.garment_b_id)).length),'saved');message('All changes saved to Supabase.');
+    reportCloudCount(pairCount,'saved');message('All changes saved to Supabase.');
   }catch(e){console.error(e);reportCloudCount(window.wardrobeCloudCount??null,'failed');message('Sync failed — local changes retained. Retry by making another change or loading this page while signed in. '+e.message);cloud.queued=true;}
   finally{cloud.saving=false;if(cloud.queued){clearTimeout(timer);timer=setTimeout(()=>void drain(),5000);}}
 }
@@ -285,7 +288,7 @@ document.addEventListener('click',async e=>{const id=e.target.closest('button')?
 (async()=>{try{let c=config();if(c.url&&c.key){let {data}=await getClient().auth.getUser();cloud.user=data.user||null;
 if(cloud.user&&localStorage.getItem('wardrobe-sync-user')===cloud.user.id){
   if(localStorage.getItem('wardrobe-sync-pending')==='1'){
-    cloud.ready=true;cloud.queued=true;cloud.baselinePairs={...state.pairs};void drain();
+    cloud.ready=true;cloud.queued=true;cloud.recovering=true;cloud.baselinePairs={...state.pairs};void drain();
   }else await loadAll();
 }}}catch(err){console.warn('Startup cloud sync:',err)}})();
 })();
