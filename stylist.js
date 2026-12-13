@@ -334,9 +334,7 @@ function* buildUncached(){
   scarf:[null,...by.scarf],gloves:[null,...by.gloves],hat:[null,...by.hat],
   bag:noBag?[null]:[null,...by.bag],belt:[null,...by.belt],tights:[null,...by.tights],jewelry:[null,...by.jewelry],hair:[null,...by.hair]
  };
- // Shuffle each garment role independently before DFS. Otherwise the
- // representative completion for every item is biased to the first garments
- // in database order even when the final combinations are shuffled.
+ // Sort each garment role by warmth before DFS.
  for(const role of roles)allOptions[role].sort((a,b)=>compareRoleGarments(role,a,b));
  const required=requirements();
  const optionMatches=(item,r)=>item&&actualItems([item]).some(g=>requirementMatch(g,r));
@@ -588,20 +586,27 @@ function topWearCount(item){
  const source=state.items.find(x=>x.item_code===primary?.item_code)||primary;
  return Math.max(0,Number(source?.wear_count)||0);
 }
+function slotWarmth(item){
+ if(item?.underTights)return warmth(item.originalGarment)+warmth(item.underTights);
+ return warmth(item);
+}
 function compareRoleGarments(role,a,b){
+ if(!a||!b)return Number(!a)-Number(!b);
+ const difference=slotWarmth(a)-slotWarmth(b);
+ if(difference)return difference;
  if(role==='top'){
-  const difference=topWearCount(a)-topWearCount(b);
-  if(difference)return difference;
+  const wearDifference=topWearCount(a)-topWearCount(b);
+  if(wearDifference)return wearDifference;
  }
- return garmentOrderKey(role,a?.item_code||NONE)-garmentOrderKey(role,b?.item_code||NONE);
+ return String(a.item_code).localeCompare(String(b.item_code));
 }
 function compareRoleCodes(role,a,b,variants){
- if(role!=='top')return garmentOrderKey(role,a)-garmentOrderKey(role,b);
  const garments=new Map();
- for(const variant of variants)for(const garment of variant.garments){
-  if(roleOf(garment)==='top'||group(garment.category)==='dress')garments.set(garment.item_code,garment);
+ for(const variant of variants){
+  const garment=displayGarment(variant,role);
+  if(garment)garments.set(garment.item_code,garment);
  }
- return compareRoleGarments(role,garments.get(a?.split('~tights~')[0]),garments.get(b?.split('~tights~')[0]))||garmentOrderKey(role,a)-garmentOrderKey(role,b);
+ return compareRoleGarments(role,garments.get(a),garments.get(b))||String(a).localeCompare(String(b));
 }
 function outfitOrderKey(variant){
  const key=variant.garments.map(g=>String(g.item_code)).sort().join('::');
@@ -709,7 +714,7 @@ function results(progressive=false){
   // Preserve unlocked state after changing conditions or using Clear locks.
   slotSelection={};previewNoneRoles.clear();
  }
- // Start the top/dress carousel on its first, least-worn eligible garment.
+ // Start the top/dress carousel on its first, least-warm eligible garment.
  // This is an initial selection, not an additional lock.
  if(!slotSelection.top){
   const tops=[...new Set(g.variants.map(v=>itemCode(v,'top')).filter(Boolean))]
