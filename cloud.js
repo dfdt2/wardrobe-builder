@@ -76,7 +76,7 @@ window.replaceWardrobeGarmentImage=async function(itemCode,webpDataUrl){
  if(cloud.baselineGarments[itemCode])cloud.baselineGarments[itemCode].image_path=path;
  // The photo is already committed in Supabase. A full local cache must not
  // turn a successful cloud save into a failed photo edit.
- try{localStorage.setItem(KEY,JSON.stringify({items:state.items,pairs:state.pairs}));}
+ try{await window.writeWardrobeCache();}
  catch(error){console.warn('Photo saved in Supabase; local cache not updated',error);}
  window.dispatchEvent(new Event('wardrobe:photo-saved'));
  // An old owned image can be removed only after successful replacement.
@@ -101,6 +101,22 @@ window.prepareNewGarmentPhoto=async function(garment){
  garment._storage_path=path;
  garment.image_path=sb.storage.from('garment-images').getPublicUrl(path).data.publicUrl;
 };
+async function migrateEmbeddedPhotos(sb,uid){
+ for(const garment of state.items){
+  if(!garment.image_path?.startsWith('data:'))continue;
+  const source=garment.image_path;
+  const blob=await fetch(source).then(r=>r.blob());
+  const ext={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'}[blob.type];
+  if(!ext||!blob.size)continue;
+  const path=uid+'/'+encodeURIComponent(garment.item_code.toLowerCase())+'-migrated-'+Date.now()+'.'+ext;
+  const {error}=await sb.storage.from('garment-images').upload(path,blob,{contentType:blob.type,upsert:false});
+  if(error)throw error;
+  if(garment.image_path!==source)continue;
+  garment._storage_path=path;
+  garment.image_path=sb.storage.from('garment-images').getPublicUrl(path).data.publicUrl;
+  await window.writeWardrobeCache();
+ }
+}
 async function uploadImages(sb,uid){let count=0;for(let x of state.items){if(!x.image_path?.startsWith('images/'))continue;let path=`${uid}/${x.item_code.toLowerCase()}.webp`;let blob=await fetch(x.image_path).then(r=>{if(!r.ok)throw Error('Cannot read '+x.image_path);return r.blob()});let {error}=await sb.storage.from('garment-images').upload(path,blob,{upsert:true,contentType:blob.type||'image/webp'});if(error)throw Error('Image upload for '+x.item_code+': '+error.message);x.image_path=path;count++}return count}
 async function uploadAll(){pruneIneligiblePairs();if(!confirm('Upload the local wardrobe and pair decisions to this Supabase account? Existing matching item codes and pairs will be updated.'))return;let sb=getClient(),user=(await sb.auth.getUser()).data.user;if(!user)throw Error('Sign in first.');cloud.user=user;message('Uploading images and garments…');let n=await uploadImages(sb,user.id);let rows=state.items.map(x=>({...safeGarment(x),owner_id:user.id}));let {error}=await sb.from('garments').upsert(rows,{onConflict:'owner_id,item_code'});if(error)throw error;let {data:items,error:readerr}=await sb.from('garments').select('id,item_code').eq('owner_id',user.id);if(readerr)throw readerr;let ids=Object.fromEntries(items.map(x=>[x.item_code,x.id]));let pairs=Object.entries(state.pairs).map(([key,v])=>{let [a,b]=key.split('::').map(k=>ids[k]);if(!a||!b)return null;let [garment_a_id,garment_b_id]=[a,b].sort();return {owner_id:user.id,garment_a_id,garment_b_id,decision:v}}).filter(Boolean);if(pairs.length){let {error}=await sb.from('compatibility').upsert(pairs,{onConflict:'owner_id,garment_a_id,garment_b_id'});if(error)throw error}cloud.connected=true;cloud.ready=true;cloud.baselinePairs={...state.pairs};cloud.baselineGarments=Object.fromEntries(state.items.map(x=>[x.item_code,safeGarment(x)]));localStorage.setItem('wardrobe-sync-user',user.id);localStorage.removeItem('wardrobe-sync-pending');reportCloudCount(pairs.length,'saved');message(`Saved ${rows.length} garments, ${pairs.length} pair decisions, and ${n} images in Supabase. Auto-sync enabled.`);}
 async function fetchAllRows(sb,table,columns,uid){let out=[];for(let from=0;;from+=500){const {data,error}=await sb.from(table).select(columns).eq('owner_id',uid).range(from,from+499);if(error)throw error;out.push(...(data||[]));if(!data||data.length<500)break;}return out;}
@@ -123,7 +139,7 @@ for (let x of items) {
   x._storage_path = path;
   x.image_path = data.publicUrl;
 }
-normalizeOccasions(items);state.items=items;state.pairs=pairs;pruneIneligiblePairs();state.category='All';state.subcategory='All';cloud.connected=true;cloud.ready=true;cloud.baselinePairs={...state.pairs};cloud.baselineGarments=Object.fromEntries(state.items.map(x=>[x.item_code,safeGarment(x)]));const upgraded=upgradeTopMetadata(state.items);localStorage.setItem('wardrobe-sync-user',user.id);localStorage.removeItem('wardrobe-sync-pending');localStorage.setItem(KEY,JSON.stringify({items:state.items,pairs:state.pairs}));if(upgraded)persist();reportCloudCount(Object.keys(state.pairs).length,'saved');render();message(`Loaded ${items.length} garments and ${Object.keys(pairs).length} decisions from Supabase. Auto-sync enabled.`)}
+normalizeOccasions(items);state.items=items;state.pairs=pairs;pruneIneligiblePairs();state.category='All';state.subcategory='All';cloud.connected=true;cloud.ready=true;cloud.baselinePairs={...state.pairs};cloud.baselineGarments=Object.fromEntries(state.items.map(x=>[x.item_code,safeGarment(x)]));const upgraded=upgradeTopMetadata(state.items);localStorage.setItem('wardrobe-sync-user',user.id);localStorage.removeItem('wardrobe-sync-pending');await window.writeWardrobeCache();if(upgraded)persist();reportCloudCount(Object.keys(state.pairs).length,'saved');render();message(`Loaded ${items.length} garments and ${Object.keys(pairs).length} decisions from Supabase. Auto-sync enabled.`)}
 
 // Auto-sync only after a deliberate cloud load/upload. This prevents stale browser data
 // from silently overwriting the cloud on sign-in.
@@ -173,7 +189,7 @@ window.deleteWardrobeGarmentPermanently=async function(code){
 };
 window.addEventListener('wardrobe:changed',()=>{
   if(!cloud.ready || !cloud.user)return;
-  cloud.dirty=true;localStorage.setItem('wardrobe-sync-pending','1');reportCloudCount(window.wardrobeCloudCount??null,'pending');clearTimeout(timer);
+  cloud.dirty=true;try{localStorage.setItem('wardrobe-sync-pending','1')}catch(error){console.warn('Pending marker could not be written',error)}reportCloudCount(window.wardrobeCloudCount??null,'pending');clearTimeout(timer);
   timer=setTimeout(()=>{cloud.queued=true;void drain();},300);
 });
 async function drain(){
@@ -184,6 +200,7 @@ async function drain(){
     if(!user || user.id!==cloud.user.id)throw Error('Session expired. Sign in again.');
     reportCloudCount(window.wardrobeCloudCount??null,'saving');message('Saving changes…');
     await uploadImages(sb,user.id);
+    await migrateEmbeddedPhotos(sb,user.id);
     const snapshot=JSON.parse(JSON.stringify({items:state.items.map(safeGarment),pairs:state.pairs}));
     // Patch only locally changed fields, preserving cloud-side edits on other fields.
     for(const row of snapshot.items){
@@ -289,10 +306,10 @@ renderSettings=function(m){
 };
 document.addEventListener('click',async e=>{const id=e.target.closest('button')?.id;if(!id?.startsWith('cloud'))return;try{if(id==='cloudsave'){let url=document.getElementById('cloudurl').value.trim().replace(/\/$/,'');let key=document.getElementById('cloudkey').value.trim();if(!/^https:\/\/.+\.supabase\.co$/.test(url)||!key)throw Error('Enter a valid Supabase project URL and key.');localStorage.setItem(CFGKEY,JSON.stringify({url,key}));cloud.client=null;message('Connection settings saved.');}else if(id==='cloudlogin')await login();else if(id==='cloudsignup')await signup();else if(id==='cloudlogout'){await getClient().auth.signOut();cloud.user=null;cloud.ready=false;localStorage.removeItem('wardrobe-sync-user');message('Signed out.');}else if(id==='cloudupload')await uploadAll();else if(id==='cloudload'){if(localStorage.getItem('wardrobe-sync-pending')==='1'||cloud.dirty||cloud.saving||cloud.queued){message('Unsynced local changes detected. Sync must finish before updating from Supabase; this prevents overwriting local edits.');return}if(confirm('Update this device from Supabase? This replaces the local wardrobe with the current cloud records.'))await loadAll()}}catch(err){message('Error: '+err.message)}});
 // Track existing session when visiting settings.
-(async()=>{try{let c=config();if(c.url&&c.key){let {data}=await getClient().auth.getUser();cloud.user=data.user||null;
+(async()=>{try{await window.wardrobeCacheReady;let c=config();if(c.url&&c.key){let {data}=await getClient().auth.getUser();cloud.user=data.user||null;
 if(cloud.user&&localStorage.getItem('wardrobe-sync-user')===cloud.user.id){
   if(localStorage.getItem('wardrobe-sync-pending')==='1'){
     cloud.ready=true;cloud.queued=true;cloud.recovering=true;cloud.baselinePairs={...state.pairs};void drain();
-  }else await loadAll();
+  }else {await loadAll();if(state.items.some(x=>x.image_path?.startsWith('data:'))){cloud.dirty=true;cloud.queued=true;localStorage.setItem('wardrobe-sync-pending','1');void drain();}}
 }}}catch(err){console.warn('Startup cloud sync:',err)}})();
 })();
