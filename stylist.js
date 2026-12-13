@@ -12,6 +12,11 @@ const SHORTS_MIN_F=60;
 const RAIN_MIST_MAX_MM_H=0.2;
 window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:1,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
 const COMFORT_TARGET=window.wardrobeStylistRules.target;
+const HOT_THRESHOLD=72;
+const HOT_MAX_WARMTH=5;
+// Use the lightweight exception only when even the coldest scheduled hour is hot.
+function temperatureError(temp,totalWarmth){return temp>=HOT_THRESHOLD?Math.max(0,totalWarmth-HOT_MAX_WARMTH):Math.abs(temp+totalWarmth-COMFORT_TARGET);}
+function temperatureAllowed(temp,totalWarmth){return temp>=HOT_THRESHOLD?totalWarmth<=HOT_MAX_WARMTH+1e-8:temperatureError(temp,totalWarmth)<=comfortTolerance();}
 const ACTIVITY_DEFAULT_TIMES={
  Work:[9,17],Daily:[9,17],Date:[9,17],Business:[9,17],
  Home:[18,24],Party:[20,24],Dressy:[20,24],
@@ -345,7 +350,7 @@ function* buildUncached(){
  // compatibility can only make the bound larger, never discard a valid outfit.
  const maxWarmth=role=>Math.max(0,...allOptions[role].filter(Boolean).map(warmth));
  const roleWarmthMax={bottom:maxWarmth('bottom'),shoe:maxWarmth('shoe'),outer:maxWarmth('outer'),scarf:maxWarmth('scarf'),gloves:maxWarmth('gloves'),hat:maxWarmth('hat'),belt:0,tights:maxWarmth('tights')};
- const coldLimit=coldest===null?null:COMFORT_TARGET-comfortTolerance()-coldest;
+ const coldLimit=coldest===null||coldest>=HOT_THRESHOLD?null:COMFORT_TARGET-comfortTolerance()-coldest;
  const permits=(items,candidate)=>{
   if(!candidate)return true;
   // Belts require a positive Trainer vote with the chosen pants, even when
@@ -409,8 +414,8 @@ function* buildUncached(){
     const coat=picked.outer;
     // Match all selected insulating garments to the coldest scheduled temperature.
     const fullWarmth=baseWarmth+(coat?warmth(coat):0)+accessoryWarmth;
-    const errors=temperatures.length?[Math.abs(coldest+fullWarmth-COMFORT_TARGET)]:[];
-    if(!noOuter&&errors.some(error=>error>comfortTolerance()))return null;
+    const errors=temperatures.length?[temperatureError(coldest,fullWarmth)]:[];
+    if(!noOuter&&temperatures.length&&!temperatureAllowed(coldest,fullWarmth))return null;
     const score=Math.max(0,100-Math.round((errors.length?errors.reduce((sum,e)=>sum+e,0)/errors.length:0)*4));
     return {garments:selected.filter(Boolean).slice(),score,layer:coat||null};
    }
@@ -680,7 +685,7 @@ function emptyReason(){
  const temperatures=scheduledTemperatures();
  const context=temperatures.length?' Scheduled minimum: '+Math.round(Math.min(...temperatures))+'°F.':' Weather data unavailable for the selected hours.';
  if(!combos)return 'No approved top + bottom + shoe combinations meet the selected activity tags. Check that cloud decisions have finished loading.'+context;
- return combos+' approved complete combinations meet your activity tags, but none pass the remaining temperature/layer requirements.'+context+' The ±'+comfortTolerance()+'°F comfort constraint is still enforced.';
+ return combos+' approved complete combinations meet your activity tags, but none pass the remaining temperature/layer requirements.'+context+' Temperature eligibility still applies (maximum 5°F garment warmth at 72°F or above).';
 }
 function results(progressive=false){
  if(!byid('st-outfit'))return;
@@ -730,9 +735,9 @@ function results(progressive=false){
   const coreWarmth=displayedGarments.filter(g=>['top','dress','bottom','shoe'].includes(roleOf(g))).reduce((sum,g)=>sum+warmth(g),0);
   byid('st-count').textContent='Outfit comfort: '+(COMFORT_TARGET-fullWarmth).toFixed(1)+'–'+(COMFORT_TARGET-coreWarmth).toFixed(1)+'°F';
   if(outfitJob)byid('st-count').textContent+=' · Finding more outfits…';
-  byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the '+COMFORT_TARGET+'°F comfort target; only the lower temperature is used for outfit eligibility.';
+  byid('st-count').title='Lower: all displayed insulating garments worn. Upper: selected top or dress configuration, bottom if applicable, and shoes only. Both use the '+COMFORT_TARGET+'°F comfort target; only the lower temperature is used for outfit eligibility. At scheduled temperatures of 72°F or above, outfits contributing at most 5°F of warmth are accepted.';
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
- const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&Math.abs(Math.min(...temps)+baseWarmth-COMFORT_TARGET)>comfortTolerance();})();
+ const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&!temperatureAllowed(Math.min(...temps),baseWarmth);})();
  const slots=SLOT_ORDER.filter(role=>role!=='tights').map(role=>{
   const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=displayGarment(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
   if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
