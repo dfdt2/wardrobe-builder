@@ -973,6 +973,7 @@ function syncActivityLocation(){
 window.addEventListener('wardrobe:work-address-changed',()=>{if(!travelContext&&workSelected())useWorkLocation()});
 // Re-entering Stylist should reuse completed calculations and any in-progress
 // job. Results are invalidated only when their actual inputs change.
+window.stopWardrobeOutfitWork=stopOutfitJob;
 window.addEventListener('wardrobe:changed',invalidateOutfitPool);
 window.beginTravelStylist=function(ctx){
  if(!travelContext)normalSession={st:structuredClone(ST),locationMode,source:travelSource};
