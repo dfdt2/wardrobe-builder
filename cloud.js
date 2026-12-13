@@ -281,6 +281,7 @@ renderSettings=function(m){
  const c=config();
  // The cloud database is the intended source of truth. Keep maintenance tools out of the main UI.
  m.innerHTML=`<section class="page" style="max-width:650px;margin:auto">
+ <div class="detailsrow" style="margin-bottom:20px"><label>App version</label><span id="app-version" style="font-variant-numeric:tabular-nums">${esc(window.wardrobeAppVersion||'Unknown')}</span></div>
  <h2>Wardrobe sync</h2>
  <p class="hint">Supabase is your primary wardrobe. Update this device with the latest cloud garments and compatibility decisions.</p>
  <button class="primary" type="button" id="cloudload" style="width:100%;padding:15px;font-size:16px">Update wardrobe</button>
