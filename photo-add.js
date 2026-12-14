@@ -24,6 +24,7 @@
     adjust:'<circle cx="9" cy="15" r="6"/><circle cx="15" cy="9" r="6"/><path d="m7 17 10-10"/>',
     crop:'<path d="M5 2v17h17M2 5h17v17M15 2l4 3-4 3M9 22l-4-3 4-3"/>',
     erase:'<path d="m3 15 10-11 8 8-10 10H9zM8 10l9 9M10 22h12"/>',
+    paint:'<path d="m14 4 6 6-10 10H4v-6Z M12 6l6 6"/>',
     restore:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="5" stroke-dasharray="2 3"/>',
     brightness:'<circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',
     contrast:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
@@ -40,9 +41,9 @@
     <div class="photo-workspace"><div class="photo-edit-preview"><div class="photo-edit-stage" id="photo-edit-stage"><canvas id="photo-edit-canvas"></canvas><div id="photo-crop-box" hidden><i data-crop-handle="nw"></i><i data-crop-handle="ne"></i><i data-crop-handle="sw"></i><i data-crop-handle="se"></i></div></div></div>
     <div class="photo-floating-actions"><button type="button" id="photo-reset">Original</button><button type="button" id="photo-remove-background" hidden>Remove background</button><button type="button" id="photo-undo" aria-label="Undo">${editorIcon('undo')}</button></div><p id="photo-edit-status" role="status" aria-live="polite"></p></div>
     <div id="photo-adjust-panel"><div class="photo-adjust-choices">${adjustmentNames.map(([id,name])=>`<button type="button" data-photo-adjust="${id}" aria-expanded="false"><span>${editorIcon(id)}</span>${name}</button>`).join('')}</div><div class="photo-adjust-sliders">${adjustmentNames.map(([id,name])=>`<label data-adjust-slider="${id}" hidden><span>${name} <output>0</output></span><input aria-label="${name}" type="range" id="photo-${id}" min="-100" max="100" value="0"></label>`).join('')}</div></div>
-    <div id="photo-brush-panel" hidden><div class="photo-brush-modes" hidden><button type="button" id="photo-brush-erase" class="active" aria-pressed="true">Erase</button><button type="button" id="photo-brush-restore" aria-pressed="false">Restore</button></div><label><span>Brush <output id="photo-brush-value">28</output></span><input type="range" id="photo-brush" min="4" max="100" value="28"></label></div>
+    <div id="photo-brush-panel" hidden><div class="photo-brush-modes" hidden><button type="button" id="photo-brush-erase" class="active" aria-pressed="true">Erase</button><button type="button" id="photo-brush-restore" aria-pressed="false">Restore</button></div><div id="photo-paint-controls" hidden style="display:flex;align-items:center;gap:12px"><button type="button" id="photo-eyedropper" aria-pressed="false">Eyedropper</button><span id="photo-paint-swatch" style="width:28px;height:28px;border:1px solid #888;border-radius:6px;background:#000" aria-label="Selected color"></span></div><label><span>Brush <output id="photo-brush-value">28</output></span><input type="range" id="photo-brush" min="4" max="100" value="28"></label></div>
     <div id="photo-crop-controls" hidden><button type="button" id="photo-rotate">${editorIcon('rotate')}<span>Rotate 90°</span></button><div class="photo-fine-rotate"><button type="button" id="photo-rotate-minus" aria-label="Rotate counterclockwise one degree">−1°</button><input id="photo-angle" type="range" min="-180" max="180" step="1" value="0" aria-label="Rotation angle"><button type="button" id="photo-rotate-plus" aria-label="Rotate clockwise one degree">+1°</button><input id="photo-angle-number" type="number" min="-180" max="180" step="1" value="0" aria-label="Rotation in degrees"><span>°</span></div><div class="photo-crop-footer"><button type="button" id="photo-crop-cancel">Cancel</button><button type="button" id="photo-crop-apply">Done</button></div></div>
-    <div class="photo-edit-tabs photo-toolstrip">${[['adjust','Adjust'],['crop','Crop / Rotate'],['erase','Erase'],['restore','Restore']].map(([id,name])=>`<button type="button" data-photo-tool="${id}" class="${id==='adjust'?'active':''}">${editorIcon(id)}<span>${name}</span></button>`).join('')}</div>
+    <div class="photo-edit-tabs photo-toolstrip">${[['adjust','Adjust'],['crop','Crop / Rotate'],['erase','Erase'],['restore','Restore'],['paint','Paint']].map(([id,name])=>`<button type="button" data-photo-tool="${id}" class="${id==='adjust'?'active':''}">${editorIcon(id)}<span>${name}</span></button>`).join('')}</div>
     <div id="photo-loading" class="photo-loading" role="status" aria-live="polite" hidden><div class="photo-loading-spinner" aria-hidden="true"></div><strong>Removing background…</strong><span>Processing your photo</span></div>
     </div>`;
   function installEditorPresentation(){
@@ -74,8 +75,8 @@
 #photo-edit-overlay output{color:#3277ff}
 #photo-edit-overlay #photo-brush-panel{padding:20px;justify-content:center}
 #photo-edit-overlay #photo-brush-panel label{font-size:14px;color:#64666e;gap:16px}
-#photo-edit-overlay .photo-toolstrip{height:clamp(76px,12dvh,110px);flex:none;grid-template-columns:repeat(4,minmax(0,1fr));padding:9px 6px;border-top:1px solid #e9e9ee;border-bottom:0;gap:0;align-items:center}
-#photo-edit-overlay .photo-toolstrip button{background:white;color:#222;border:0;border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:clamp(11px,3.2vw,15px);padding:6px 0;white-space:nowrap}
+#photo-edit-overlay .photo-toolstrip{height:clamp(76px,12dvh,110px);flex:none;grid-template-columns:repeat(5,minmax(0,1fr));padding:9px 6px;border-top:1px solid #e9e9ee;border-bottom:0;gap:0;align-items:center}
+#photo-edit-overlay .photo-toolstrip button{background:white;color:#222;border:0;border-radius:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:clamp(10px,2.8vw,13px);padding:6px 0;white-space:nowrap}
 #photo-edit-overlay .photo-toolstrip button svg{width:27px;height:27px}
 #photo-edit-overlay .photo-toolstrip button.active svg{fill:#2222;stroke-width:2.3}
 #photo-edit-overlay[data-mode=crop] .photo-toolstrip,#photo-edit-overlay[data-mode=crop] .photo-floating-actions{display:none}
@@ -186,13 +187,13 @@
   function close(){current?.layoutObserver?.disconnect();const e=$('photo-edit-overlay');if(e)e.remove();current=null;editorContext={mode:'add',itemCode:null}}
   function setTool(tool){
     if(!current)return;
-    current.tool=tool;
+    current.tool=tool;current.picking=false;$('photo-eyedropper').setAttribute('aria-pressed','false');$('photo-paint-controls').hidden=tool!=='paint';
     $('photo-edit-overlay').dataset.mode=tool;
     $('photo-reset').hidden=['erase','restore'].includes(tool);
     $('photo-remove-background').hidden=!['erase','restore'].includes(tool);
     document.querySelectorAll('[data-photo-tool]').forEach(b=>b.classList.toggle('active',b.dataset.photoTool===tool));
     $('photo-adjust-panel').hidden=tool!=='adjust';
-    $('photo-brush-panel').hidden=!['erase','restore'].includes(tool);
+    $('photo-brush-panel').hidden=!['erase','restore','paint'].includes(tool);
     $('photo-crop-controls').hidden=tool!=='crop';
     $('photo-crop-box').hidden=tool!=='crop';
     if(tool==='erase'||tool==='restore')setBrushMode(tool);else status('');fitEditorStage();
@@ -231,15 +232,16 @@
     preview.addEventListener('touchcancel',()=>{pinch=null},{passive:true});
   }
   function brush(e){
-    if(!current||!['erase','restore'].includes(current.tool))return;
+    if(!current||!['erase','restore','paint'].includes(current.tool))return;
     const canvas=$('photo-edit-canvas'),rect=canvas.getBoundingClientRect();
     const x=(e.clientX-rect.left)*canvas.width/rect.width,y=(e.clientY-rect.top)*canvas.height/rect.height;
-    const ctx=current.mask.getContext('2d');
     const radius=Number($('photo-brush').value)*Math.max(canvas.width,canvas.height)/1700;
-    ctx.save();ctx.globalCompositeOperation=current.tool==='erase'?'destination-out':'source-over';ctx.fillStyle='#fff';
+    const paint=current.tool==='paint';
+    for(const [ctx,color] of (paint?[[current.base.getContext('2d'),current.paintColor],[current.mask.getContext('2d'),'#fff']]:[[current.mask.getContext('2d'),'#fff']])){
+    ctx.save();ctx.globalCompositeOperation=current.tool==='erase'?'destination-out':'source-over';ctx.fillStyle=color;ctx.strokeStyle=color;
     ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=2*radius;
     if(current.lastPoint){ctx.beginPath();ctx.moveTo(current.lastPoint.x,current.lastPoint.y);ctx.lineTo(x,y);ctx.stroke()}
-    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.restore();
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();ctx.restore();}
     current.lastPoint={x,y};renderPreview();
   }
   function beginCrop(){
@@ -299,7 +301,7 @@
     for(const name of ['base','mask']){const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(s[name],x,y,w,h,0,0,w,h);s[name]=c}renderPreview()}
   async function open(file,skipAI=false,context={mode:'add',itemCode:null}){
     try{const img=await imageFromFile(file);if($('photo-edit-overlay'))close();editorContext=context;const base=draw(img),mask=document.createElement('canvas');mask.width=base.width;mask.height=base.height;
-      current={id:++generation,original:canvasCopy(base),base,mask,history:[],tool:'adjust',drawing:false,zoom:1};resetMask();
+      current={id:++generation,original:canvasCopy(base),base,mask,history:[],tool:'adjust',drawing:false,zoom:1,paintColor:null,picking:false};resetMask();
       installEditorPresentation();document.body.insertAdjacentHTML('beforeend',editorHTML());
       $('photo-edit-cancel').onclick=close;$('photo-edit-done').onclick=completed;$('photo-rotate').onclick=rotate;$('photo-angle').oninput=e=>rotateTo(Number(e.target.value));$('photo-angle-number').onchange=e=>rotateTo(Number(e.target.value));$('photo-rotate-minus').onclick=()=>rotateTo(current.angle-1);$('photo-rotate-plus').onclick=()=>rotateTo(current.angle+1);
       $('photo-undo').onclick=()=>{if(current.tool==='crop'){rotateTo(0);return}const p=current.history.pop();if(p){current.base=p.base;current.mask=p.mask;renderPreview()}};
@@ -308,10 +310,11 @@
       document.querySelectorAll('[data-photo-adjust]').forEach(b=>b.onclick=()=>{const was=b.getAttribute('aria-expanded')==='true';document.querySelectorAll('[data-photo-adjust]').forEach(x=>x.setAttribute('aria-expanded',String(!was&&x===b)));document.querySelectorAll('[data-adjust-slider]').forEach(x=>x.hidden=was||x.dataset.adjustSlider!==b.dataset.photoAdjust)});
       $('photo-brush').oninput=()=>{$('photo-brush-value').value=$('photo-brush').value};
       $('photo-remove-background').onclick=removeBackground;
-      document.querySelectorAll('[data-photo-tool]').forEach(b=>b.onclick=()=>{if(b.dataset.photoTool==='crop')beginCrop();else if(['erase','restore'].includes(b.dataset.photoTool))setTool(b.dataset.photoTool);else{current.crop=null;setTool('adjust')}});
+      document.querySelectorAll('[data-photo-tool]').forEach(b=>b.onclick=()=>{if(b.dataset.photoTool==='crop')beginCrop();else if(['erase','restore','paint'].includes(b.dataset.photoTool))setTool(b.dataset.photoTool);else{current.crop=null;setTool('adjust')}});
       $('photo-brush-erase').onclick=()=>setBrushMode('erase');$('photo-brush-restore').onclick=()=>setBrushMode('restore');
       const c=$('photo-edit-canvas');
-      c.addEventListener('pointerdown',e=>{if(!['erase','restore'].includes(current?.tool)||e.pointerType==='touch'&&!e.isPrimary)return;storeUndo();current.drawing=true;current.lastPoint=null;c.setPointerCapture(e.pointerId);brush(e)});
+      $('photo-eyedropper').onclick=()=>{current.picking=!current.picking;$('photo-eyedropper').setAttribute('aria-pressed',String(current.picking));status(current.picking?'Tap a visible color in the photo':'')};
+      c.addEventListener('pointerdown',e=>{if(!['erase','restore','paint'].includes(current?.tool)||e.pointerType==='touch'&&!e.isPrimary)return;if(current.tool==='paint'&&(current.picking||!current.paintColor)){const rect=c.getBoundingClientRect(),x=Math.max(0,Math.min(c.width-1,Math.floor((e.clientX-rect.left)*c.width/rect.width))),y=Math.max(0,Math.min(c.height-1,Math.floor((e.clientY-rect.top)*c.height/rect.height)));const visible=c.getContext('2d').getImageData(x,y,1,1).data;if(!visible[3]){status('Choose a visible color');return}const raw=current.base.getContext('2d').getImageData(x,y,1,1).data;current.paintColor=`rgb(${raw[0]},${raw[1]},${raw[2]})`;$('photo-paint-swatch').style.background=`rgb(${visible[0]},${visible[1]},${visible[2]})`;current.picking=false;$('photo-eyedropper').setAttribute('aria-pressed','false');status('Color selected. Drag to paint.');return}storeUndo();current.drawing=true;current.lastPoint=null;c.setPointerCapture(e.pointerId);brush(e)});
       c.addEventListener('pointermove',e=>{if(current?.drawing)brush(e)});
       for(const event of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(event,()=>{if(current){current.drawing=false;current.lastPoint=null}});
       installPinchZoom(document.querySelector('#photo-edit-overlay .photo-edit-preview'));
