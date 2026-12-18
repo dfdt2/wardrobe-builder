@@ -9,8 +9,10 @@ const workAddress=()=>{try{return localStorage.getItem(WORK_ADDRESS_KEY)?.trim()
 const workSelected=()=>ST.activities.some(a=>a.type==='Work');
 const TYPES=WARDROBE_OCCASIONS;
 const SHORTS_MIN_F=60;
+const SHORT_SLEEVE_MIN_F=40;
+const SLEEVELESS_MIN_F=50;
 const RAIN_MIST_MAX_MM_H=0.2;
-window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.2,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,shortSleeveMin:SHORT_SLEEVE_MIN_F,sleevelessMin:SLEEVELESS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.2,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
 const COMFORT_TARGET=window.wardrobeStylistRules.target;
 const HOT_THRESHOLD=72;
 const HOT_MAX_WARMTH=5;
@@ -190,6 +192,21 @@ document.addEventListener('keydown',e=>{const h=e.target.closest('[data-range-ha
 function group(name){const n=String(name||'').toLowerCase();if(n==='tops'||n==='top')return 'top';if(['pants','skirts','shorts','bottoms'].includes(n))return 'bottom';if(['shoes','footwear'].includes(n))return 'shoe';if(['outerwear','jackets','coats'].includes(n))return 'outer';if(n==='dresses')return 'dress';if(n==='bags')return 'bag';return null}
 function accessoryRole(g){if(g.category!=='Other')return null;return ({Hats:'hat',Scarves:'scarf',Gloves:'gloves',Belts:'belt',Tights:'tights',Jewelry:'jewelry','Hair accessories':'hair'})[g.subcategory]||null}
 function roleOf(g){return accessoryRole(g)||group(g.category)}
+// Tops have structured sleeve categories; dresses only have occasion subcategories.
+// For dresses, use explicit sleeve descriptions in the name (never guess from warmth).
+function minimumSleeveTemperature(g){
+ const role=roleOf(g),sub=String(g.subcategory||'').trim().toLowerCase();
+ const name=String(g.name||'').toLowerCase().replace(/[‐‑–—-]/g,' ');
+ if(role==='top'){
+  if(sub==='tank top')return SLEEVELESS_MIN_F;
+  if(sub==='t-shirt'||sub==='short sleeve shirt')return SHORT_SLEEVE_MIN_F;
+ }
+ if(role==='dress'){
+  if(/\b(?:sleeveless|strapless|spaghetti straps?|halter(?: neck)?|tank dress)\b/.test(name))return SLEEVELESS_MIN_F;
+  if(/\b(?:short sleeve(?:s|d)?|cap sleeve(?:s|d)?)\b/.test(name))return SHORT_SLEEVE_MIN_F;
+ }
+ return null;
+}
 function warmth(g){return g?.layerBase?warmth(g.layerBase)+warmth(g.layerOuter):estimatedClo(g)*25} // °F contribution is a heuristic, not a physical conversion
 // Each garment contributes its full estimated warmth directly.
 // Estimated comfort temperature = comfort target - sum(garment warmth).
@@ -310,6 +327,8 @@ function* buildUncached(){
   const role=roleOf(garment);
   if(!role||(!mandatoryCandidate(garment)&&ST.activities.some(a=>!hasOccasion(garment,a.type))))continue;
   if(excludeShorts&&garment.subcategory==='Shorts')continue;
+  const sleeveMin=minimumSleeveTemperature(garment);
+  if(sleeveMin!==null&&outsideBelow(sleeveMin))continue;
   if(excludeRainSensitive&&rainSensitiveGarment(garment))continue;
   if(!mandatoryCandidate(garment)&&['hat','scarf','gloves'].includes(role)&&(allInside||coldest===null||coldest>=accessoryThresholds[role]))continue;
   if(role==='shoe'){
