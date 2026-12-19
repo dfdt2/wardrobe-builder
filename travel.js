@@ -97,7 +97,26 @@ function assign(t,date){modal('<h3>Assign destination</h3><form id="tr-location"
  document.getElementById('tr-location').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),a=f.get('start'),b=f.get('end'),box=document.getElementById('tr-choices');if(a>b||a<t.start_date||b>t.end_date){box.textContent='Invalid date range';return}box.textContent='Searching…';try{const matches=await searchDestinations(f.get('city'));box.replaceChildren();for(const place of matches){const el=document.createElement('button');el.type='button';el.className='secondary';el.textContent=place.name;el.onclick=()=>mutate(async()=>{const n=structuredClone(current());for(const d of dates(a,b))n.plan.days[d]=place;await save(n);closeModal()});box.append(el)}if(!box.children.length)box.textContent='No matching cities'}catch(err){box.textContent=err.message}};
 }
 function wear(o){const items=[...new Set(o.slots.flatMap(s=>s.codes))].map(c=>state.items.find(g=>g.item_code===c)).filter(Boolean);if(!items.length)return alert('No original garments available.');if(!confirm('Record one wear for '+items.length+' garments?'))return;for(const g of items)g.wear_count=Math.max(0,Number(g.wear_count)||0)+1;persist();alert('Recorded wear.')}
-function outfit(o){return card('<strong>'+esc(o.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</strong><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin:8px 0">'+o.slots.map(s=>'<div>'+s.codes.map(img).join('')+'</div>').join('')+'</div>'+button("I'm wearing this",'wear',o.id)+button('Remove outfit','remove-outfit',o.id))}
+// Match the Stylist's lower outfit comfort temperature (all insulating layers).
+const insulatingRoles=new Set(['top','dress','bottom','shoe','tights','outer','scarf','gloves','hat']);
+function outfitMinimum(o){
+ const target=window.wardrobeStylistRules?.target;
+ if(!Number.isFinite(target))return null;
+ const items=new Map(state.items.map(g=>[g.item_code,g]));
+ const selected=new Set(o.slots.filter(s=>insulatingRoles.has(s.role)).flatMap(s=>s.codes));
+ if(!selected.size)return null;
+ let warmth=0;
+ for(const code of selected){const g=items.get(code);if(!g)return null;warmth+=estimatedClo(g)*25}
+ return Number.isFinite(warmth)?target-warmth:null;
+}
+function outfitDelta(o,low){
+ const min=outfitMinimum(o);
+ if(min===null||!Number.isFinite(low))return null;
+ const delta=Number((low-min).toFixed(1));
+ return {text:(delta>0?'+':'')+(delta===0?'0.0':delta.toFixed(1))+'°F',cold:delta<=-5,description:'Forecast low '+low.toFixed(1)+'°F minus outfit minimum '+min.toFixed(1)+'°F'};
+}
+const deltaMarker=o=>'<span class="tr-outfit-delta" data-tr-delta="'+esc(o.id)+'" style="display:none;margin-left:4px;font-weight:600;white-space:nowrap"></span>';
+function outfit(o,showDelta=false){return card('<strong>'+esc(o.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</strong>'+(showDelta?deltaMarker(o):'')+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin:8px 0">'+o.slots.map(s=>'<div>'+s.codes.map(img).join('')+'</div>').join('')+'</div>'+button("I'm wearing this",'wear',o.id)+button('Remove outfit','remove-outfit',o.id))}
 const travelWardrobeScroll={cat:0,sub:0};
 function wardrobe(t){const all=codes(t);return '<div id="tr-wardrobe-grid"></div>'+all.filter(c=>!state.items.some(g=>g.item_code===c)).map(c=>card(esc(c)+' (unavailable) '+button('Remove','remove-item',c))).join('')}
 function removePicker(t){modal('<h3>Remove garments from trip</h3>'+state.items.filter(g=>codes(t).includes(g.item_code)).map(g=>card(esc(g.name)+' '+button('Remove','remove-item',g.item_code))).join('')+button('Cancel','cancel'))}
@@ -118,11 +137,33 @@ window.renderTravel=function(m){if(draft)return calendarState?calendar(m):setup(
  const weatherIcon=w=>{if(w.label.startsWith('Climate'))return 'therm';const counts={};for(const h of w.hours){if(!h||h.code==null)continue;const c=h.code,k=c>=95?'storm':(c>=71&&c<=77||c===85||c===86)?'snow':c>=51?'rain':c>=1?'cloud':'sun';counts[k]=(counts[k]||0)+1}return Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0]||'therm'};
  const short=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
  const weekday=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'short'});
- const daily=d=>{const i=ds.indexOf(d),place=p.days[d];return '<section class="tr-day"><div class="tr-day-title"><strong>Day '+(i+1)+'</strong><span>·</span><span>'+esc(weekday(d))+'</span></div><div class="tr-day-meta"><span>'+icon('calendar')+esc(short(d))+'</span><button class="tr-day-place" type="button" data-tr="assign" data-arg="'+esc(d)+'" aria-label="Change destination">'+icon('pin')+esc(place?.name?.split(',')[0]||'Set location')+'</button><span class="tr-weather" data-tr-weather="'+esc(d)+'">'+(place?'Loading…':'')+'</span>'+(place?'<button type="button" class="tr-weather-refresh" data-tr="refresh-weather" data-arg="'+esc(d)+'" aria-label="Refresh weather">'+icon('refresh')+'</button>':'')+'</div><div class="tr-weather-label" data-tr-weather-label="'+esc(d)+'"></div>'+p.outfits.filter(o=>o.date===d).map(outfit).join('')+(place?'<button class="tr-add-outfit" type="button" data-tr="style" data-arg="'+esc(d)+'">Add outfit</button>':'<button class="tr-add-outfit" type="button" data-tr="assign" data-arg="'+esc(d)+'">Assign destination</button>')+'</section>'};
+ const daily=d=>{const i=ds.indexOf(d),place=p.days[d],outfits=p.outfits.filter(o=>o.date===d);return '<section class="tr-day"><div class="tr-day-title"><strong>Day '+(i+1)+'</strong><span>·</span><span>'+esc(weekday(d))+'</span></div><div class="tr-day-meta"><span>'+icon('calendar')+esc(short(d))+'</span><button class="tr-day-place" type="button" data-tr="assign" data-arg="'+esc(d)+'" aria-label="Change destination">'+icon('pin')+esc(place?.name?.split(',')[0]||'Set location')+'</button><span class="tr-weather" data-tr-weather="'+esc(d)+'">'+(place?'Loading…':'')+'</span>'+(place&&outfits.length===1?deltaMarker(outfits[0]):'')+(place?'<button type="button" class="tr-weather-refresh" data-tr="refresh-weather" data-arg="'+esc(d)+'" aria-label="Refresh weather">'+icon('refresh')+'</button>':'')+'</div><div class="tr-weather-label" data-tr-weather-label="'+esc(d)+'"></div>'+outfits.map(o=>outfit(o,!!place&&outfits.length>1)).join('')+(place?'<button class="tr-add-outfit" type="button" data-tr="style" data-arg="'+esc(d)+'">Add outfit</button>':'<button class="tr-add-outfit" type="button" data-tr="assign" data-arg="'+esc(d)+'">Assign destination</button>')+'</section>'};
  setTitle(t.name);
  m.innerHTML='<section class="tr-detail"><header class="tr-hero '+(t.cover?'has-cover':'')+'">'+(t.cover?'<img class="tr-hero-image" src="'+esc(t.cover)+'" alt="">':'')+'<div class="tr-hero-shade"></div><div class="tr-hero-controls"><button type="button" data-tr="list" aria-label="All trips">‹</button><button type="button" data-tr="menu" data-arg="'+esc(t.id)+'" aria-label="Trip options">⋮</button></div><div class="tr-hero-text"><h2>'+esc(t.name)+'</h2><div>'+icon('calendar')+esc(dateText(t.start_date)+' – '+dateText(t.end_date))+'</div><div>'+icon('pin')+esc(places.join(' · ')||'No destination')+'</div>'+(p.notes?'<div class="tr-hero-notes">'+icon('note')+esc(p.notes)+'</div>':'')+(p.coverInfo?.source?'<a class="tr-hero-credit" href="'+esc(p.coverInfo.source)+'" target="_blank" rel="noopener noreferrer">Image credit</a>':'')+'</div></header><div class="tr-detail-tabs" role="tablist"><button type="button" role="tab" aria-selected="'+(view==='days')+'" class="'+(view==='days'?'active':'')+'" data-tr="days">Outfits</button><button type="button" role="tab" aria-selected="'+(view==='wardrobe')+'" class="'+(view==='wardrobe'?'active':'')+'" data-tr="wardrobe">Travel wardrobe <span>'+codes(t).length+'</span></button></div>'+(view==='wardrobe'?'<div class="tr-detail-wardrobe">'+wardrobe(t)+'</div>':ds.map(daily).join('')+(outside.length?'<section class="tr-day"><h3>Saved outfits outside current trip dates</h3>'+outside.map(o=>card(esc(nice(o.date))+outfit(o))).join('')+'</section>':''))+'</section>';
  if(view==='wardrobe'){const grid=m.querySelector('#tr-wardrobe-grid');renderWardrobe(grid,state.items.filter(g=>codes(t).includes(g.item_code)));const prev=travelWardrobeScroll;grid.querySelector('.catbar').scrollLeft=prev.cat;grid.querySelector('.subbar').scrollLeft=prev.sub;grid.addEventListener('scroll',e=>{if(e.target.matches?.('.catbar'))prev.cat=e.target.scrollLeft;if(e.target.matches?.('.subbar'))prev.sub=e.target.scrollLeft},true);}
- async function paintWeather(d,force=false){const place=p.days[d];if(!place)return;const el=m.querySelector('[data-tr-weather="'+d+'"]'),label=m.querySelector('[data-tr-weather-label="'+d+'"]');if(!el)return;if(force)cache.delete(JSON.stringify([place.lat,place.lon,d]));el.textContent='Loading…';if(label)label.textContent='';try{const w=await window.travelWeather(place,d);if(!el.isConnected)return;const vals=w.hours.map(x=>x?.temp).filter(Number.isFinite);el.innerHTML=icon(weatherIcon(w))+esc(Math.round(Math.max(...vals))+' / '+Math.round(Math.min(...vals))+'°F');if(label)label.textContent=w.label}catch(e){if(el.isConnected)el.textContent='Weather unavailable'}}
+ async function paintWeather(d,force=false){
+  const place=p.days[d];if(!place)return;
+  const el=m.querySelector('[data-tr-weather="'+d+'"]'),label=m.querySelector('[data-tr-weather-label="'+d+'"]');if(!el)return;
+  const markers=el.closest('.tr-day').querySelectorAll('[data-tr-delta]');
+  const request=Symbol();el.travelWeatherRequest=request;
+  if(force)cache.delete(JSON.stringify([place.lat,place.lon,d]));
+  el.textContent='Loading…';if(label)label.textContent='';
+  for(const marker of markers){marker.style.display='none';marker.textContent='';}
+  try{
+   const w=await window.travelWeather(place,d);if(!el.isConnected||el.travelWeatherRequest!==request)return;
+   const vals=w.hours.map(x=>x?.temp).filter(Number.isFinite);if(!vals.length)throw Error('Weather unavailable');
+   const low=Math.min(...vals);
+   el.innerHTML=icon(weatherIcon(w))+esc(Math.round(Math.max(...vals))+' / '+Math.round(low)+'°F');if(label)label.textContent=w.label;
+   for(const marker of markers){
+    const o=p.outfits.find(o=>o.id===marker.dataset.trDelta);
+    const delta=o?outfitDelta(o,low):null;
+    if(!delta)continue;
+    marker.textContent=delta.text;marker.style.color=delta.cold?'#b42318':'inherit';
+    marker.title=delta.description;marker.setAttribute('aria-label',delta.text+'; '+delta.description+(delta.cold?'; outfit may not be warm enough':''));
+    marker.style.display='inline-flex';
+   }
+  }catch(e){if(el.isConnected&&el.travelWeatherRequest===request)el.textContent='Weather unavailable'}
+ }
  if(view==='days'){m.querySelectorAll('[data-tr="refresh-weather"]').forEach(b=>b.onclick=()=>paintWeather(b.dataset.arg,true));for(const d of ds)paintWeather(d)}
 
 };
