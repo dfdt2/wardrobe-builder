@@ -11,8 +11,9 @@ const TYPES=WARDROBE_OCCASIONS;
 const SHORTS_MIN_F=60;
 const SHORT_SLEEVE_MIN_F=40;
 const SLEEVELESS_MIN_F=50;
+const PANTS_TIGHTS_BELOW_F=30;
 const RAIN_MIST_MAX_MM_H=0.2;
-window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,shortSleeveMin:SHORT_SLEEVE_MIN_F,sleevelessMin:SLEEVELESS_MIN_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.2,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
+window.wardrobeStylistRules={openToeMin:60,shortsMin:SHORTS_MIN_F,shortSleeveMin:SHORT_SLEEVE_MIN_F,sleevelessMin:SLEEVELESS_MIN_F,pantsTightsBelow:PANTS_TIGHTS_BELOW_F,scarfBelow:60,glovesBelow:50,hatBelow:40,target:77,tolerance:2.2,rainMistMaxMm:RAIN_MIST_MAX_MM_H};
 const COMFORT_TARGET=window.wardrobeStylistRules.target;
 const HOT_THRESHOLD=72;
 const HOT_MAX_WARMTH=5;
@@ -206,6 +207,10 @@ function minimumSleeveTemperature(g){
   if(/\b(?:short sleeve(?:s|d)?|cap sleeve(?:s|d)?)\b/.test(name))return SHORT_SLEEVE_MIN_F;
  }
  return null;
+}
+// Permission is based on the same coldest scheduled temperature as outfit warmth.
+function tightsLayerAllowed(garment,coldest){
+ return garment?.category!=='Pants'||(Number.isFinite(coldest)&&coldest<PANTS_TIGHTS_BELOW_F);
 }
 function warmth(g){return g?.layerBase?warmth(g.layerBase)+warmth(g.layerOuter):estimatedClo(g)*25} // °F contribution is a heuristic, not a physical conversion
 // Each garment contributes its full estimated warmth directly.
@@ -454,7 +459,7 @@ function* buildUncached(){
       :[null];
    }
    // A single pair of tights may be worn underneath one dress or one bottom.
-   if(role==='tights'){const garment=picked.bottom|| (roleOf(picked.top)==='dress'?(picked.top.layerBase||picked.top):null);choices=garment?choices.filter(t=>!t||(trainerEligible(t,garment)&&validatedPair(t,garment)&&(!picked.shoe||(trainerEligible(t,picked.shoe)&&validatedPair(t,picked.shoe))))):[null];}
+   if(role==='tights'){const garment=picked.bottom|| (roleOf(picked.top)==='dress'?(picked.top.layerBase||picked.top):null);choices=garment&&tightsLayerAllowed(garment,coldest)?choices.filter(t=>!t||(trainerEligible(t,garment)&&validatedPair(t,garment)&&(!picked.shoe||(trainerEligible(t,picked.shoe)&&validatedPair(t,picked.shoe))))):[null];}
    if(role==='jewelry'){
     const top=picked.top;
     const garments=(top?.layerBase?(top.layerBase.category==='Dresses'?[top.layerBase,top.layerOuter]:[top.layerOuter]):[top]).filter(g=>g&&['Tops','Dresses'].includes(g.category));
@@ -514,7 +519,7 @@ function* buildUncached(){
   if(jacket&&!validatedPair(top,jacket))continue;
   add(yield* findCompletion('outer',optionCode(jacket),top.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
  }
- for(const t of allOptions.tights)for(const bottom of allOptions.bottom.filter(Boolean)){if(t&&!validatedPair(t,bottom))continue;add(yield* findCompletion('tights',optionCode(t),null,bottom.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
+ for(const t of allOptions.tights)for(const bottom of allOptions.bottom.filter(Boolean)){if(t&&(!tightsLayerAllowed(bottom,coldest)||!validatedPair(t,bottom)))continue;add(yield* findCompletion('tights',optionCode(t),null,bottom.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
  for(const t of allOptions.tights)for(const dress of allOptions.top.filter(g=>roleOf(g)==='dress')){if(t&&!validatedPair(t,dress))continue;add(yield* findCompletion('tights',optionCode(t),dress.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
  variants.sort(compareOutfits);
  return variants.length?[{id:'all-outfits',variants}]:[];
