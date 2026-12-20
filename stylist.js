@@ -353,12 +353,12 @@ function* buildUncached(){
   scarf:[null,...by.scarf],gloves:[null,...by.gloves],hat:[null,...by.hat],
   bag:noBag?[null]:[null,...by.bag],belt:[null,...by.belt],tights:[null,...by.tights],jewelry:[null,...by.jewelry],hair:[null,...by.hair]
  };
- // Sort each garment role by warmth before DFS.
+ // Search top and bottom candidates by wear count; other roles by warmth.
  for(const role of roles)allOptions[role].sort((a,b)=>compareRoleGarments(role,a,b));
  const required=requirements();
  const optionMatches=(item,r)=>item&&actualItems([item]).some(g=>requirementMatch(g,r));
  const normalOption=item=>!item||actualItems([item]).every(g=>seasonEligible(g)&&ST.activities.every(a=>hasOccasion(g,a.type)));
- if(required.length)for(const role of roles)allOptions[role].sort((a,b)=>Number(normalOption(b))-Number(normalOption(a))||Number(required.some(r=>optionMatches(b,r)))-Number(required.some(r=>optionMatches(a,r))));
+ if(required.length)for(const role of roles.filter(r=>r!=='top'&&r!=='bottom'))allOptions[role].sort((a,b)=>Number(normalOption(b))-Number(normalOption(a))||Number(required.some(r=>optionMatches(b,r)))-Number(required.some(r=>optionMatches(a,r))));
  const suffix=required.map(r=>roles.map((_,i)=>roles.slice(i).some(role=>allOptions[role].some(g=>optionMatches(g,r)))));
  const optionCode=item=>item?.item_code||NONE;
  const validityCache=new Map();
@@ -491,13 +491,18 @@ function* buildUncached(){
   const key=variant.garments.map(g=>g.item_code).sort().join('::');
   if(!seen.has(key)){seen.add(key);variants.push(variant);}
  }
- // Include the current combination first where possible. One representative
- // per valid garment choice suffices; cycle/lock searches the constraints again.
- const firstCompletion=yield* findCompletion(null,null);
- if(!firstCompletion)return [];
- add(firstCompletion);
- yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
- for(const role of roles){
+ // Finish each tied wear-count group before exposing its outfits so the
+ // first visible shirt is also paired with the least-worn compatible bottom.
+ for(let i=0;i<allOptions.top.length;i++){
+  const top=allOptions.top[i];
+  add(yield* findCompletion('top',optionCode(top)));
+  const next=allOptions.top[i+1];
+  if(variants.length&&(!next||topWearCount(next)!==topWearCount(top)))
+   yield {groups:[{id:'all-outfits',variants:variants.slice()}]};
+ }
+ if(!variants.length)return [];
+ // Keep the existing representative-per-choice search for other carousels.
+ for(const role of roles.filter(r=>r!=='top')){
   for(const item of allOptions[role]){
    const code=optionCode(item);
    if(role==='bottom'&&code===NONE)continue;
@@ -511,7 +516,7 @@ function* buildUncached(){
  }
  for(const t of allOptions.tights)for(const bottom of allOptions.bottom.filter(Boolean)){if(t&&!validatedPair(t,bottom))continue;add(yield* findCompletion('tights',optionCode(t),null,bottom.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
  for(const t of allOptions.tights)for(const dress of allOptions.top.filter(g=>roleOf(g)==='dress')){if(t&&!validatedPair(t,dress))continue;add(yield* findCompletion('tights',optionCode(t),dress.item_code));yield {groups:[{id:'all-outfits',variants:variants.slice()}]};}
- variants.sort((a,b)=>outfitOrderKey(a)-outfitOrderKey(b));
+ variants.sort(compareOutfits);
  return variants.length?[{id:'all-outfits',variants}]:[];
 }
 // Cooperative outfit generation. It runs in bounded slices on the main thread,
@@ -522,7 +527,7 @@ function outfitKey(){return conditionsKey();}
 function visibleOutfitGroups(groups){
  return groups.map(g=>({...g,variants:g.variants.filter(v=>v.garments.every(x=>
   !excludedLayerPairs.has(x.item_code)&&![x.item_code,x.layerBase?.item_code,x.layerOuter?.item_code].some(c=>c&&excludedItemCodes.has(c))
- ))})).filter(g=>g.variants.length);
+ )).sort(compareOutfits)})).filter(g=>g.variants.length);
 }
 function showOutfitLoading(){
  const slot=byid('st-outfit');
@@ -599,11 +604,16 @@ function primaryGarment(item){
  if(!item?.layerBase)return item;
  return item.layerBase.category==='Dresses'?item.layerBase:item.layerOuter;
 }
-function topWearCount(item){
- // Rank layered shirts by the outer shirt and layered dresses by the dress.
+function garmentWearCount(item){
  const primary=primaryGarment(item);
  const source=state.items.find(x=>x.item_code===primary?.item_code)||primary;
  return Math.max(0,Number(source?.wear_count)||0);
+}
+// Rank layered shirts by the outer shirt and layered dresses by the dress.
+const topWearCount=garmentWearCount;
+function bottomWearCount(item){
+ const primary=primaryGarment(item);
+ return primary&&['Pants','Skirts'].includes(primary.category)?garmentWearCount(primary):0;
 }
 function slotWarmth(item){
  if(item?.underTights)return warmth(item.originalGarment)+warmth(item.underTights);
@@ -611,21 +621,34 @@ function slotWarmth(item){
 }
 function compareRoleGarments(role,a,b){
  if(!a||!b)return Number(!a)-Number(!b);
- const difference=slotWarmth(a)-slotWarmth(b);
- if(difference)return difference;
- if(role==='top'){
-  const wearDifference=topWearCount(a)-topWearCount(b);
+ if(role==='top')return topWearCount(a)-topWearCount(b)||String(a.item_code).localeCompare(String(b.item_code));
+ if(role==='bottom'){
+  const wearDifference=bottomWearCount(a)-bottomWearCount(b);
   if(wearDifference)return wearDifference;
  }
- return String(a.item_code).localeCompare(String(b.item_code));
+ const difference=slotWarmth(a)-slotWarmth(b);
+ return difference||String(a.item_code).localeCompare(String(b.item_code));
 }
-function compareRoleCodes(role,a,b,variants){
- const garments=new Map();
+function compareOutfits(a,b){
+ const at=garmentFor(a,'top'),bt=garmentFor(b,'top');
+ return topWearCount(at)-topWearCount(bt)||
+  bottomWearCount(garmentFor(a,'bottom'))-bottomWearCount(garmentFor(b,'bottom'))||
+  compareRoleGarments('top',at,bt)||outfitOrderKey(a)-outfitOrderKey(b);
+}
+// Shared ordering for rendered counters, initial selection and swipe/arrow navigation.
+function orderedSlotOptions(role,variants){
+ const entries=new Map();
  for(const variant of variants){
-  const garment=displayGarment(variant,role);
-  if(garment)garments.set(garment.item_code,garment);
+  const item=displayGarment(variant,role),code=selectedCode(variant,role);
+  const bottomWear=bottomWearCount(garmentFor(variant,'bottom'));
+  const previous=entries.get(code);
+  if(!previous||bottomWear<previous.bottomWear)entries.set(code,{code,item,bottomWear});
  }
- return compareRoleGarments(role,garments.get(a),garments.get(b))||String(a).localeCompare(String(b));
+ return [...entries.values()].sort((a,b)=>{
+  if(role==='top'&&a.item&&b.item)return topWearCount(a.item)-topWearCount(b.item)||
+    a.bottomWear-b.bottomWear||compareRoleGarments(role,a.item,b.item);
+  return compareRoleGarments(role,a.item,b.item)||String(a.code).localeCompare(String(b.code));
+ });
 }
 function outfitOrderKey(variant){
  const key=variant.garments.map(g=>String(g.item_code)).sort().join('::');
@@ -741,12 +764,11 @@ function results(progressive=false){
   // Preserve unlocked state after changing conditions or using Clear locks.
   slotSelection={};previewNoneRoles.clear();
  }
- // Start the top/dress carousel on its first, least-warm eligible garment.
+ // Start on the least-worn eligible top, breaking ties by bottom wear count.
  // This is an initial selection, not an additional lock.
  if(!slotSelection.top){
-  const tops=[...new Set(g.variants.map(v=>itemCode(v,'top')).filter(Boolean))]
-   .sort((a,b)=>compareRoleCodes('top',a,b,g.variants));
-  if(tops.length)slotSelection.top=tops[0];
+  const tops=orderedSlotOptions('top',g.variants).filter(x=>x.item);
+  if(tops.length)slotSelection.top=tops[0].code;
   else lockedRoles.delete('top');
  }
  // If a lock has become impossible (e.g. data changed), recover without trapping the user.
@@ -771,7 +793,7 @@ function results(progressive=false){
   const labels={top:'Top / dress',outer:'Jacket',bottom:'Pants / skirt',shoe:'Shoes',bag:'Bag',hat:'Hat',scarf:'Scarf',gloves:'Gloves',belt:'Belt',tights:'Tights',jewelry:'Jewelry',hair:'Hair accessories'};
  const noOuterWarning=(explicitlyNone('outer')||previewNoneRoles.has('outer'))&&(()=>{const temps=scheduledTemperatures();return temps.length>0&&!temperatureAllowed(Math.min(...temps),baseWarmth);})();
  const slots=SLOT_ORDER.filter(role=>role!=='tights').map(role=>{
-  const possible=[...new Map(optionsForSlot(g,role).map(v=>{const item=displayGarment(v,role);return [item?.item_code||NONE,item]})).values()].sort((a,b)=>compareRoleGarments(role,a,b));
+  const possible=orderedSlotOptions(role,optionsForSlot(g,role)).map(x=>x.item);
   if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!possible.includes(null))possible.push(null);
   const current=previewNoneRoles.has(role)||(jacketRemoved&&['scarf','hat','gloves'].includes(role))?null:displayGarment(chosen,role),code=current?.item_code||NONE;
   const actualGarments=possible.filter(Boolean);
@@ -909,7 +931,7 @@ async function downloadOutfitSnapshot(button){
 function cycleSlot(role,step){
  const g=build()?.[ST.cluster];if(!g)return;
  const variants=optionsForSlot(g,role);
- const options=[...new Set(variants.map(v=>selectedCode(v,role)))].sort((a,b)=>compareRoleCodes(role,a,b,variants));
+ const options=orderedSlotOptions(role,variants).map(x=>x.code);
  if(!requirements().length&&OPTIONAL_ROLES.has(role)&&!options.includes(NONE))options.push(NONE);
  if(options.length<2)return;
  const current=slotSelection[role]||selectedCode(variants[0],role);
