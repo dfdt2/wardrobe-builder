@@ -22,7 +22,12 @@ function approved(a,b){
 let active=null;
 function* build(anchor,locks={}){
  const anchorRole=role(anchor);if(!anchorRole)return [];
- const sameContext=g=>intersect(tags(anchor,'seasons'),tags(g,'seasons')).size&&(coverupRole(anchor)||coverupRole(g)||intersect(tags(anchor,'occasions'),tags(g,'occasions')).size);
+ const pairCache=new Map(),tagCache=new WeakMap();
+ const compatible=(a,b)=>{const key=pairKey(code(a),code(b));if(!pairCache.has(key))pairCache.set(key,approved(a,b));return pairCache.get(key);};
+ const cachedTags=(g,k)=>{if(!tagCache.has(g))tagCache.set(g,{});const entry=tagCache.get(g);return entry[k]||(entry[k]=tags(g,k));};
+ const hairMatches=(top,hair)=>{const garments=visible(top).filter(g=>['Tops','Dresses'].includes(g.category)||coverupRole(g));return garments.length>0&&garments.every(g=>pairTrainable(g,hair)&&compatible(g,hair));};
+ const optionsCompatible=(a,b)=>visible(a).every(p=>visible(b).every(q=>compatible(p,q)));
+ const sameContext=g=>intersect(cachedTags(anchor,'seasons'),cachedTags(g,'seasons')).size&&(coverupRole(anchor)||coverupRole(g)||intersect(cachedTags(anchor,'occasions'),cachedTags(g,'occasions')).size);
  const by=Object.fromEntries(order.map(r=>[r,[]]));
  for(const g of state.items){const r=role(g);if(r&&!window.isWardrobeArchived?.(g)&&(g.item_code===anchor.item_code||sameContext(g)))by[r].push(g);}
  const tops=by.top.slice();
@@ -37,17 +42,42 @@ function* build(anchor,locks={}){
   if(r===anchorRole)by[r]=by[r].filter(g=>parts(g).some(p=>p.item_code===anchor.item_code));
   else if(r!=='top')by[r].unshift(null);
   if(r!=='bottom'&&Object.hasOwn(locks,r))by[r]=by[r].filter(g=>code(g)===locks[r]);
+  // The anchored accessory must be compatible from the outset, not only at the last slot.
+  if(anchorRole!=='top'&&r!==anchorRole)by[r]=by[r].filter(g=>!g||optionsCompatible(g,anchor));
+  if(anchorRole==='hair'&&r==='top')by[r]=by[r].filter(g=>hairMatches(g,anchor));
  }
  const variants=[],seen=new Set();let nodes=0;
  function* completion(forcedRole,forcedCode,fixedTop=null,fixedBottom=null){
   const picked={},selected=[];
-  const forcedItem=forcedRole?by[forcedRole].find(g=>code(g)===forcedCode):null;
+  const domains=Object.fromEntries(searchOrder.map(r=>[r,by[r]]));
+  const restrict=(r,c)=>{domains[r]=domains[r].filter(g=>code(g)===c);};
+  if(forcedRole)restrict(forcedRole,forcedCode);
+  if(fixedTop)restrict('top',fixedTop);
+  if(fixedBottom)restrict('bottom',fixedBottom);
+  if(Object.hasOwn(locks,'bottom')){
+   const locked=locks.bottom;
+   const [bottom,tights]=locked.split('~tights~');
+   if(tights!==undefined){restrict('bottom',bottom);restrict('tights',tights);}
+   else if(domains.tights.some(t=>t&&code(t)===locked)){restrict('bottom','');restrict('tights',locked);}
+   else {restrict('bottom',locked);restrict('tights','');}
+  }
+  // Propagate fixed choices before the search so impossible late accessories cannot cause exponential backtracking.
+  if(searchOrder.some(r=>!domains[r].length))return null;
+  const fixed=searchOrder.filter(r=>domains[r].length===1&&domains[r][0]).map(r=>[r,domains[r][0]]);
+  for(const [r,g] of fixed){
+   for(const other of searchOrder)if(other!==r)domains[other]=domains[other].filter(x=>!x||optionsCompatible(x,g));
+   if(r==='hair')domains.top=domains.top.filter(top=>hairMatches(top,g));
+   if(r==='top')domains.hair=domains.hair.filter(h=>!h||hairMatches(g,h));
+   if(weatherAccessories.includes(r))domains.outer=domains.outer.filter(Boolean);
+   if(r==='belt')domains.bottom=domains.bottom.filter(x=>x&&beltBottomAllowed(x));
+  }
+  if(searchOrder.some(r=>!domains[r].length))return null;
   
   function* dfs(i,seasons,occasions){
    if(++nodes%128===0)yield null;
    if(i===searchOrder.length)return !Object.hasOwn(locks,'bottom')||displayCode(picked,'bottom')===locks.bottom?{...picked}:null;
    const r=searchOrder[i];
-   let choices=by[r];
+   let choices=domains[r];
    if(r==='bottom')choices= isDress(picked.top)?choices.filter(x=>!x):choices.filter(x=>x&&(!baseOnly(picked.top)||picked.top.layerBase||x.category==='Pants'));
    if(r==='shoe'&&!occasions.has('home'))choices=choices.filter(Boolean);
    if(r==='shoe'&&choices.includes(null)&&occasions.has('home'))choices=[...choices.filter(Boolean),null];
@@ -57,7 +87,7 @@ function* build(anchor,locks={}){
     choices=choices.filter(x=>!x||(picked.bottom&&beltBottomAllowed(picked.bottom)&&pairTrainable(x,picked.bottom)&&approved(x,picked.bottom)&&shirt?.category==='Tops'&&pairTrainable(x,shirt)&&approved(x,shirt)));
    }
    if(r==='tights'){const garment=picked.bottom||(isDress(picked.top)?(picked.top.layerBase||picked.top):null);choices=choices.filter(t=>!t||(garment&&pairTrainable(t,garment)&&approved(t,garment)&&(!picked.shoe||(pairTrainable(t,picked.shoe)&&approved(t,picked.shoe)))));}
-   if(r==='hair')choices=choices.filter(x=>!x|| (visible(picked.top).some(g=>g.category==='Tops'||coverupRole(g)==='top')&&visible(picked.top).filter(g=>g.category==='Tops'||coverupRole(g)==='top').every(g=>pairTrainable(g,x)&&approved(g,x))));
+   if(r==='hair')choices=choices.filter(x=>!x||hairMatches(picked.top,x));
    if(r===forcedRole)choices=choices.filter(x=>code(x)===forcedCode);
    if(r==='top'&&fixedTop)choices=choices.filter(x=>code(x)===fixedTop);
    if(r==='bottom'&&fixedBottom)choices=choices.filter(x=>code(x)===fixedBottom);
@@ -66,10 +96,10 @@ function* build(anchor,locks={}){
    if(r==='bottom'&&forcedRole==='belt'&&forcedCode)choices=choices.filter(x=>x&&beltBottomAllowed(x));
    for(const g of choices){
     const ps=parts(g),shown=visible(g);
-    if(shown.some(p=>selected.some(q=>!approved(p,q))))continue;
+    if(shown.some(p=>selected.some(q=>!compatible(p,q))))continue;
     if(r==='outer'&&g&&picked.top?.layerBase?.category==='Dresses'&&!parts(picked.top).every(p=>pairTrainable(p,g)&&approved(p,g)))continue;
     let ss=seasons,oo=occasions;
-    for(const p of ps){ss=intersect(ss,tags(p,'seasons'));if(!coverupRole(p))oo=intersect(oo,tags(p,'occasions'));}
+    for(const p of ps){ss=intersect(ss,cachedTags(p,'seasons'));if(!coverupRole(p))oo=intersect(oo,cachedTags(p,'occasions'));}
     if(r==='top'&&g&&!g.layerBase&&baseOnly(g))oo=intersect(oo,new Set(['home']));
     if(!ss.size||!oo.size)continue;
     if(r==='shoe'&&!g&&!oo.has('home'))continue;
@@ -99,7 +129,7 @@ function* build(anchor,locks={}){
 function paint(session,progressive=false){
  const root=session.root;if(!root.isConnected)return;
  const variants=session.variants;
- if(!variants.length){root.innerHTML=session.loading?'<p class="hint" role="status">Finding approved outfits…</p>':'<p class="hint">No complete approved outfits found for this item.</p>';return;}
+ if(!variants.length){root.innerHTML=session.loading?'<p class="hint" role="status">Finding approved outfits…</p>':'<p class="hint">No complete approved outfits found. Your approved pairings can still be reviewed above.</p>';return;}
  const current=variants[session.index];
  const anchorRole=role(session.anchor);
  const choices=r=>[...new Set(variants.map(v=>displayCode(v,r)))];
