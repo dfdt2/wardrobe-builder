@@ -123,6 +123,8 @@ function outfit(o,showDelta=false){return card('<div style="display:flex;align-i
 // new garments, touching manual packing entries, or changing the user's wardrobe.
 const packRank=g=>({Outerwear:0,Shoes:1,Pants:2,Skirts:2,Tops:3,Dresses:3,Bags:4,Other:5})[g?.category]??6;
 const packCodes=o=>o.slots.flatMap(s=>s.codes);
+const packingEligible=o=>new Set(packCodes(o)).size>2;
+const packingProtected=outfits=>new Set(outfits.filter(o=>!packingEligible(o)).flatMap(packCodes));
 const packMin=(o,items)=>{
  const target=window.wardrobeStylistRules?.target;
  const gs=[...new Set(o.slots.filter(s=>insulatingRoles.has(s.role)).flatMap(s=>s.codes))].map(c=>items.get(c));
@@ -148,6 +150,7 @@ function packingValid(o,hours,items,baseline){
 // Search the fewest changed garment positions first. Every position keeps its
 // category and original slot/layer structure; the Stylist checks the complete look.
 async function packingReplacement(o,target,pool,items,hours,s){
+ if(!packingEligible(o))return null;
  const positions=o.slots.flatMap((slot,i)=>slot.codes.map((c,j)=>({i,j,c})));
  if(positions.some(p=>!items.has(p.c)))return null;
  const draft=structuredClone(o),baseline=s.baselines.get(o.id);
@@ -219,10 +222,12 @@ async function findPackingSuggestion(s){
  if(!packingLive(s))return;
  s.proposal=null;s.limited=false;
  const t=current(),p=plan(t),items=new Map(state.items.map(g=>[g.item_code,g])),outfits=p.outfits;
- const frequency=new Map();for(const o of outfits)for(const c of new Set(packCodes(o)))frequency.set(c,(frequency.get(c)||0)+1);
+ // Small outfits stay intact and their garment codes remain packed.
+ const eligible=outfits.filter(packingEligible),protectedCodes=packingProtected(outfits);
+ const frequency=new Map();for(const o of eligible)for(const c of new Set(packCodes(o)))frequency.set(c,(frequency.get(c)||0)+1);
  const pool=[...frequency.keys()].filter(c=>items.has(c)&&!window.isWardrobeArchived?.(items.get(c))).sort((a,b)=>frequency.get(b)-frequency.get(a)||a.localeCompare(b));
  const rejected=new Set(rejectedPacking(p));
- const targets=pool.filter(c=>!p.manual.includes(c)).sort((a,b)=>packRank(items.get(a))-packRank(items.get(b))||frequency.get(a)-frequency.get(b));
+ const targets=pool.filter(c=>!p.manual.includes(c)&&!protectedCodes.has(c)).sort((a,b)=>packRank(items.get(a))-packRank(items.get(b))||frequency.get(a)-frequency.get(b));
  const count=codes(t).length;
  const status='<p class="small">'+count+' packed items</p>';
  const snapshot=JSON.stringify(p), weather=new Map();let unavailable=0;
@@ -230,7 +235,7 @@ async function findPackingSuggestion(s){
  try{
   for(let k=0;k<targets.length;k++){
    if(!packingLive(s))return;
-   const target=targets[k],affected=outfits.filter(o=>packCodes(o).includes(target)), replacements=[];
+   const target=targets[k],affected=eligible.filter(o=>packCodes(o).includes(target)), replacements=[];
    packingPaint(s,status+'<p>Checking '+(k+1)+' of '+targets.length+' · '+esc(items.get(target).name)+'</p>');
    await packingYield();
    for(const original of affected){
@@ -282,8 +287,8 @@ async function approvePackingSuggestion(s){
  if(!packingLive(s)||busy||!s.proposal)return;
  const proposal=s.proposal,t=current(),items=new Map(state.items.map(g=>[g.item_code,g]));
  if(JSON.stringify(plan(t))!==proposal.snapshot){await findPackingSuggestion(s);return;}
- const pool=new Set(plan(t).outfits.flatMap(packCodes));
- if(!proposal.replacements.every(r=>packCodes(r.next).every(c=>pool.has(c))&&packingValid(r.next,r.hours,items,s.baselines.get(r.original.id)))){
+ const pool=new Set(plan(t).outfits.filter(packingEligible).flatMap(packCodes));
+ if(packingProtected(plan(t).outfits).has(proposal.target)||!proposal.replacements.every(r=>packingEligible(r.original)&&packCodes(r.next).every(c=>pool.has(c))&&packingValid(r.next,r.hours,items,s.baselines.get(r.original.id)))){
   packingPaint(s,'<p>Outfit rules or wardrobe data changed. Please check again.</p><button class="secondary" id="tr-pack-restart">Check again</button>');return;
  }
  const next=structuredClone(t),map=new Map(proposal.replacements.map(r=>[r.original.id,r.next]));
