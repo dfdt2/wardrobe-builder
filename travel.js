@@ -109,11 +109,13 @@ function outfitMinimum(o){
  for(const code of selected){const g=items.get(code);if(!g)return null;warmth+=estimatedClo(g)*25}
  return Number.isFinite(warmth)?target-warmth:null;
 }
-function outfitDelta(o,low){
+function outfitDelta(o,hours){
+ const scheduled=window.wardrobeScheduledTemperatures?.(o.date,o.activities||[],hours)||[];
+ const low=scheduled.length?Math.min(...scheduled):null;
  const min=outfitMinimum(o);
  if(min===null||!Number.isFinite(low))return null;
  const delta=Number((low-min).toFixed(1));
- return {text:(delta>0?'+':'')+(delta===0?'0.0':delta.toFixed(1))+'°F',cold:delta<=-5,description:'Forecast low '+low.toFixed(1)+'°F minus outfit minimum '+min.toFixed(1)+'°F'};
+ return {text:(delta>0?'+':'')+(delta===0?'0.0':delta.toFixed(1))+'°F',cold:delta<=-5,description:'Scheduled minimum '+low.toFixed(1)+'°F minus outfit minimum '+min.toFixed(1)+'°F'};
 }
 const deltaMarker=o=>'<span class="tr-outfit-delta" data-tr-delta="'+esc(o.id)+'" style="display:none;margin-left:4px;font-weight:600;white-space:nowrap"></span>';
 function outfit(o,showDelta=false){return card('<strong>'+esc(o.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</strong>'+(showDelta?deltaMarker(o):'')+'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin:8px 0">'+o.slots.map(s=>'<div>'+s.codes.map(img).join('')+'</div>').join('')+'</div>'+button("I'm wearing this",'wear',o.id)+button('Remove outfit','remove-outfit',o.id))}
@@ -156,7 +158,7 @@ window.renderTravel=function(m){if(draft)return calendarState?calendar(m):setup(
    el.innerHTML=icon(weatherIcon(w))+esc(Math.round(Math.max(...vals))+' / '+Math.round(low)+'°F');if(label)label.textContent=w.label;
    for(const marker of markers){
     const o=p.outfits.find(o=>o.id===marker.dataset.trDelta);
-    const delta=o?outfitDelta(o,low):null;
+    const delta=o?outfitDelta(o,w.hours):null;
     if(!delta)continue;
     marker.textContent=delta.text;marker.style.color=delta.cold?'#b42318':'inherit';
     marker.title=delta.description;marker.setAttribute('aria-label',delta.text+'; '+delta.description+(delta.cold?'; outfit may not be warm enough':''));
