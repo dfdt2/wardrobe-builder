@@ -135,6 +135,12 @@ const packingYield=()=>new Promise(resolve=>setTimeout(resolve,0));
 let packingSession=null;
 const packingLive=s=>packingSession===s&&state.page==='travel'&&active===s.tripId&&!!document.getElementById('tr-pack-optimizer');
 const packingSigned=x=>(x>0?'+':'')+x.toFixed(1)+'°F';
+// Store the actual changes rather than the target item, so the same rejected
+// proposal cannot reappear under another target, but a different proposal may.
+function packingSignature(replacements){
+ return JSON.stringify(replacements.map(({original,next})=>[original.id,original.slots.flatMap((slot,i)=>slot.codes.flatMap((c,j)=>c===next.slots[i].codes[j]?[]:[[slot.role,i,j,c,next.slots[i].codes[j]]]))]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+}
+const rejectedPacking=p=>Array.isArray(p.packingRejected)?p.packingRejected.filter(x=>typeof x==='string'):[];
 function packingValid(o,hours,items,baseline){
  const min=packMin(o,items);
  return Number.isFinite(min)&&Number.isFinite(baseline)&&Math.abs(min-baseline)<=packingTolerance()+1e-8&&window.validateTravelPackingOutfit(o,hours,items);
@@ -150,7 +156,7 @@ async function packingReplacement(o,target,pool,items,hours,s){
   items.get(p.c).category!=='Other'||items.get(c).subcategory===items.get(p.c).subcategory)));
  const mandatory=positions.map(p=>p.c===target);
  const required=mandatory.filter(Boolean).length;
- const maxChanges=Math.min(4,positions.length);
+ const maxChanges=Math.min(2,positions.length);
  let nodes=0,checked=0,limited=false;
  const suffix=mandatory.map((_,i)=>mandatory.slice(i).filter(Boolean).length);
  async function dfs(i,left,used){
@@ -195,7 +201,7 @@ function openPackingOptimizer(t){
  if(busy)return;
  if(!window.validateTravelPackingOutfit){alert('Please refresh to load the latest Stylist version.');return}
  const items=new Map(state.items.map(g=>[g.item_code,g]));
- const s={tripId:t.id,baselines:new Map(plan(t).outfits.map(o=>[o.id,packMin(o,items)])),initial:codes(t).length,rejected:new Set(),limited:false,approved:0,sessionBusy:false,proposal:null};
+ const s={tripId:t.id,baselines:new Map(plan(t).outfits.map(o=>[o.id,packMin(o,items)])),limited:false,sessionBusy:false,proposal:null};
  packingSession=s;
  modal('<div id="tr-pack-optimizer"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h3 style="margin:0">Optimize packing</h3><button type="button" class="secondary" id="tr-pack-close" aria-label="Close optimizer">Close</button></div><div id="tr-pack-body" aria-live="polite"></div></div>');
  const host=document.getElementById('tr-pack-optimizer');
@@ -203,8 +209,8 @@ function openPackingOptimizer(t){
   const b=e.target.closest('button');if(!b||packingSession!==s)return;
   if(b.id==='tr-pack-close'){if(!s.sessionBusy){packingSession=null;closeModal()}return;}
   if(s.sessionBusy)return;
-  if(b.id==='tr-pack-reject'&&s.proposal){s.rejected.add(s.proposal.target);s.proposal=null;await findPackingSuggestion(s);}
-  if(b.id==='tr-pack-restart'){s.rejected.clear();await findPackingSuggestion(s);}
+  if(b.id==='tr-pack-reject'&&s.proposal){await rejectPackingSuggestion(s);return;}
+  if(b.id==='tr-pack-restart'){await findPackingSuggestion(s);return;}
   if(b.id==='tr-pack-approve'&&s.proposal)await approvePackingSuggestion(s);
  });
  findPackingSuggestion(s);
@@ -215,9 +221,10 @@ async function findPackingSuggestion(s){
  const t=current(),p=plan(t),items=new Map(state.items.map(g=>[g.item_code,g])),outfits=p.outfits;
  const frequency=new Map();for(const o of outfits)for(const c of new Set(packCodes(o)))frequency.set(c,(frequency.get(c)||0)+1);
  const pool=[...frequency.keys()].filter(c=>items.has(c)&&!window.isWardrobeArchived?.(items.get(c))).sort((a,b)=>frequency.get(b)-frequency.get(a)||a.localeCompare(b));
- const targets=pool.filter(c=>!p.manual.includes(c)&&!s.rejected.has(c)).sort((a,b)=>packRank(items.get(a))-packRank(items.get(b))||frequency.get(a)-frequency.get(b));
+ const rejected=new Set(rejectedPacking(p));
+ const targets=pool.filter(c=>!p.manual.includes(c)).sort((a,b)=>packRank(items.get(a))-packRank(items.get(b))||frequency.get(a)-frequency.get(b));
  const count=codes(t).length;
- const status='<p class="small">'+s.initial+' → '+count+' unique packed items'+(s.approved?' · '+s.approved+' approved':'')+'</p>';
+ const status='<p class="small">'+count+' packed items</p>';
  const snapshot=JSON.stringify(p), weather=new Map();let unavailable=0;
  packingPaint(s,status+'<p>Checking selected outfits against current weather and approvals…</p>');
  try{
@@ -244,18 +251,32 @@ async function findPackingSuggestion(s){
    next.plan.outfits=next.plan.outfits.map(o=>map.get(o.id)||o);
    const after=new Set(codes(next)),removed=codes(t).filter(c=>!after.has(c));
    if(!removed.includes(target)||after.size>=count)continue;
-   s.proposal={target,replacements,snapshot,removed,after:after.size};
+   const signature=packingSignature(replacements);
+   if(rejected.has(signature))continue;
+   s.proposal={target,replacements,snapshot,signature,removed,after:after.size};
    const rows=replacements.map(({original,next})=>{
     const changes=original.slots.flatMap((slot,i)=>slot.codes.flatMap((c,j)=>c===next.slots[i].codes[j]?[]:[[c,next.slots[i].codes[j]]]));
     const minChange=packMin(next,items)-packMin(original,items);
     const day=dates(t.start_date,t.end_date).indexOf(original.date)+1;
     return '<section style="border-top:1px solid #eee;padding:10px 0"><strong>'+(day?'Day '+day+' · ':'')+esc(dateText(original.date))+'</strong><p class="small" style="margin:4px 0">'+esc(original.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+' · minimum comfort '+packingSigned(minChange)+'</p>'+changes.map(([a,b])=>'<div style="display:grid;grid-template-columns:1fr 24px 1fr;align-items:center;gap:6px;margin:8px 0">'+packingItem(a,items)+'<span style="text-align:center">→</span>'+packingItem(b,items)+'</div>').join('')+'</section>';
    }).join('');
-   packingPaint(s,status+'<h4 style="margin:8px 0">Remove '+esc(items.get(target).name)+'</h4><p style="color:#2d8560;font-weight:600">'+removed.length+' fewer unique '+(removed.length===1?'item':'items')+' · '+count+' → '+after.size+'</p><p class="small">All affected outfits pass Stylist rules. Original comfort minimum stays within ±'+packingTolerance()+'°F.</p>'+rows+'<p class="small">No longer needed: '+removed.map(c=>esc(items.get(c)?.name||c)).join(', ')+'</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="secondary" id="tr-pack-reject">Reject / skip item</button><button class="primary" id="tr-pack-approve">Approve changes</button></div>');
+   packingPaint(s,'<p style="margin:12px 0;color:#2d8560;font-weight:600;font-size:16px">'+count+' → '+after.size+' packed items · '+removed.length+' fewer</p>'+rows+'<p class="small">No longer needed: '+removed.map(c=>esc(items.get(c)?.name||c)).join(', ')+'</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="secondary" id="tr-pack-reject">Reject changes</button><button class="primary" id="tr-pack-approve">Approve changes</button></div>');
    return;
   }
-  packingPaint(s,status+'<p>No more packing reductions found'+(s.limited?' within the bounded search (up to four substitutions per affected outfit)':'')+'.</p>'+(unavailable?'<p class="small">Some outfits could not be checked because weather was unavailable.</p>':'')+(s.rejected.size?'<button id="tr-pack-restart" class="secondary">Reconsider skipped items</button>':''));
+  packingPaint(s,status+'<p>No more packing reductions found'+(s.limited?' with up to two substitutions per outfit':'')+'.</p>'+(unavailable?'<p class="small">Some outfits could not be checked because weather was unavailable.</p>':''));
  }catch(e){packingPaint(s,status+'<p>'+esc(e.message||'Unable to optimize packing.')+'</p><button class="secondary" id="tr-pack-restart">Try again</button>')}
+}
+async function rejectPackingSuggestion(s){
+ if(!packingLive(s)||busy||!s.proposal)return;
+ const t=current(),proposal=s.proposal;
+ if(JSON.stringify(plan(t))!==proposal.snapshot){await findPackingSuggestion(s);return;}
+ const next=structuredClone(t);
+ next.plan.packingRejected=[...new Set([...rejectedPacking(plan(t)),proposal.signature])];
+ s.sessionBusy=true;busy=true;packingPaint(s,'<p>Saving rejection…</p>');
+ try{await save(next);s.proposal=null;}
+ catch(e){packingPaint(s,'<p>Could not save rejection: '+esc(e.message||String(e))+'</p><button class="secondary" id="tr-pack-reject">Reject changes</button>');return;}
+ finally{s.sessionBusy=false;busy=false;}
+ if(packingLive(s))await findPackingSuggestion(s);
 }
 async function approvePackingSuggestion(s){
  if(!packingLive(s)||busy||!s.proposal)return;
@@ -268,7 +289,7 @@ async function approvePackingSuggestion(s){
  const next=structuredClone(t),map=new Map(proposal.replacements.map(r=>[r.original.id,r.next]));
  next.plan.outfits=next.plan.outfits.map(o=>map.has(o.id)?{...o,slots:map.get(o.id).slots}:o);
  s.sessionBusy=true;busy=true;packingPaint(s,'<p>Saving approved substitutions…</p>');
- try{await save(next);s.approved++;s.proposal=null;render();}
+ try{await save(next);s.proposal=null;render();}
  catch(e){packingPaint(s,'<p>Could not save changes: '+esc(e.message||String(e))+'</p><button class="secondary" id="tr-pack-restart">Check again</button>');return;}
  finally{s.sessionBusy=false;busy=false;}
  if(packingLive(s))await findPackingSuggestion(s);
