@@ -28,7 +28,8 @@ const ACTIVITY_DEFAULT_TIMES={
 const INSIDE_KEY='wardrobe-stylist-inside-only';
 let insidePreferences={};
 try{insidePreferences=JSON.parse(localStorage.getItem(INSIDE_KEY)||'{}')||{}}catch(e){}
-const insideOnly=a=>typeof insidePreferences[a.type]==='boolean'?insidePreferences[a.type]:a.type==='Home';
+let packingValidation=false;
+const insideOnly=a=>packingValidation?(typeof a.insideOnly==='boolean'?a.insideOnly:a.type==='Home'):(typeof insidePreferences[a.type]==='boolean'?insidePreferences[a.type]:a.type==='Home');
 function setInsideOnly(type,value){insidePreferences[type]=value;try{localStorage.setItem(INSIDE_KEY,JSON.stringify(insidePreferences))}catch(e){}}
 const todayStartHour=()=>new Date().getHours();
 function applyTodayStart(a){
@@ -316,7 +317,7 @@ const explicitlyNone=role=>lockedRoles.has(role)&&slotSelection[role]===NONE;
 // The remaining combinations are still reachable by changing/locking slots.
 let outfitPoolCache=null;
 function invalidateOutfitPool(){outfitPoolCache=null;stopOutfitJob();}
-function* buildUncached(){
+function* buildUncached(exact=null){
  const noShoe=false,noOuter=false,noBag=false;
  const homeOnly=ST.activities.length>0&&ST.activities.every(a=>a.type==='Home');
  const temperatures=scheduledTemperatures();
@@ -334,7 +335,7 @@ function* buildUncached(){
  const excludeShorts=outsideBelow(SHORTS_MIN_F);
  const excludeRainSensitive=rainDuringOuting();
  const by={top:[],bottom:[],dress:[],shoe:[],outer:[],bag:[],scarf:[],gloves:[],hat:[],belt:[],tights:[],jewelry:[],hair:[]};
- for(const garment of sourceItems()){
+ for(const garment of (exact?exact.items.filter(g=>!window.isWardrobeArchived?.(g)&&(seasonEligible(g)||mandatoryCandidate(g))):sourceItems())){
   const role=roleOf(garment);
   if(!role||(!mandatoryCandidate(garment)&&ST.activities.some(a=>!hasOccasion(garment,a.type))))continue;
   if(excludeShorts&&garment.subcategory==='Shorts')continue;
@@ -395,7 +396,7 @@ function* buildUncached(){
  const seen=new Set();
  let explored=0;
  function* findCompletion(forcedRole,forcedCode,fixedTop=null,fixedBottom=null){
-  const fixed=new Map();
+  const fixed=new Map(exact?roles.map(role=>[role,exact.byRole.get(role)||NONE]):[]);
 
   if(forcedRole)fixed.set(forcedRole,forcedCode);
   if(fixedTop)fixed.set('top',fixedTop);
@@ -497,6 +498,7 @@ function* buildUncached(){
   validityCache.set(constraintKey,result);
   return result;
  }
+ if(exact)return yield* findCompletion(null,null);
  function add(variant){
   if(!variant)return;
   const key=variant.garments.map(g=>g.item_code).sort().join('::');
@@ -530,6 +532,40 @@ function* buildUncached(){
  variants.sort(compareOutfits);
  return variants.length?[{id:'all-outfits',variants}]:[];
 }
+// Validate a precise saved travel outfit through the SAME Stylist search, with
+// all roles locked (including absent roles). The temporary context is synchronous.
+window.validateTravelPackingOutfit=function(outfit,hours,itemsByCode){
+ const activities=structuredClone(outfit.activities||[]);
+ if(!activities.length||!Array.isArray(outfit.slots))return false;
+ for(const a of activities){
+  if(!Number.isInteger(a.start)||!Number.isInteger(a.end)||a.start<0||a.end>24||a.start>=a.end)return false;
+  const indoors=typeof a.insideOnly==='boolean'?a.insideOnly:a.type==='Home';
+  if(!indoors)for(let h=a.start;h<a.end;h++)if(!Number.isFinite(hours?.[h]?.temp))return false;
+ }
+ const lookup=itemsByCode||new Map(state.items.map(g=>[g.item_code,g]));
+ const byRole=new Map(),items=[],seen=new Set(),validRoles=new Set(['top','dress','bottom','shoe','outer','scarf','gloves','hat','bag','belt','tights','jewelry','hair']);
+ for(const slot of outfit.slots){
+  const role=slot.role==='dress'?'top':slot.role,codes=slot.codes||[];
+  if(!validRoles.has(slot.role)||byRole.has(role)||!codes.length||codes.length>2)return false;
+  const gs=codes.map(c=>lookup.get(c));
+  if(gs.some((g,i)=>!g||seen.has(codes[i]))||new Set(codes).size!==codes.length)return false;
+  if(codes.length===2){
+   if(role!=='top'||!layerDirections(gs[0],gs[1]).some(([a,b])=>a===gs[0]&&b===gs[1])||((gs[0].category==='Dresses')!==(slot.role==='dress')))return false;
+  }else if(roleOf(gs[0])!==slot.role)return false;
+  codes.forEach(c=>seen.add(c));items.push(...gs);
+  byRole.set(role,codes.length===2?'layer:'+codes.join('+'):codes[0]);
+ }
+ const prior={date:ST.date,activities:ST.activities,weather:ST.weather,packingValidation,travelSource};
+ try{
+  packingValidation=true;travelSource='';ST.date=outfit.date;ST.activities=activities;ST.weather=hours;
+  if(!scheduledTemperatures().length)return false;
+  const job=buildUncached({byRole,items});let step=job.next();
+  while(!step.done)step=job.next();
+  return !!step.value;
+ } finally {
+  ST.date=prior.date;ST.activities=prior.activities;ST.weather=prior.weather;packingValidation=prior.packingValidation;travelSource=prior.travelSource;
+ }
+};
 // Cooperative outfit generation. It runs in bounded slices on the main thread,
 // rather than holding up schedule controls for one long DFS computation.
 let outfitJob=null;
