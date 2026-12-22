@@ -489,8 +489,8 @@ function suitcaseSummary(t){
  const est=suitcaseEstimate(t,first?.id||'',reserve,items),pct=Math.round(est.mid/capacity*100);
  const fmt=v=>Number(v.toFixed(1)).toLocaleString('en-US',{maximumFractionDigits:1});
  const span=x=>Math.min(100,Math.max(0,x));
- const status=est.high<=capacity?'Likely fits':est.low>capacity?'Likely too full':'Borderline fit';
- const color=est.high<=capacity?'#2d8560':est.low>capacity?'#b42318':'#916020';
+ const status=pct<100?'Likely fits':pct>110?'Likely too full':'Borderline fit';
+ const color=pct<100?'#2d8560':pct>110?'#b42318':'#916020';
  const clothingPct=span(est.garmentMid/capacity*100),reservePct=span(Math.min(reserve/capacity*100,100-clothingPct));
  const rows=est.groups.map(g=>({name:g.category==='Other'?'Accessories':g.category,count:g.count,value:(g.low+g.high)/2}));
  rows.push({name:'Underwear, bras, socks, etc.',value:reserve});
