@@ -139,7 +139,111 @@ function paintTravelRain(el,expected){
  el.classList.toggle('tr-rain-unknown',expected===null);
 }
 const deltaMarker=o=>'<span class="tr-outfit-delta" data-tr-delta="'+esc(o.id)+'" style="display:none;margin-left:auto;font-weight:600;white-space:nowrap;flex-shrink:0"></span>';
-function outfit(o,showDelta=false){return card('<div style="display:flex;align-items:flex-start;gap:4px"><strong>'+esc(o.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</strong>'+(showDelta?deltaMarker(o):'')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin:8px 0">'+o.slots.flatMap(s=>s.codes).map(img).join('')+'</div>'+'<div class="tr-outfit-actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+button("I'm wearing this",'wear',o.id)+button('Remove outfit','remove-outfit',o.id)+'</div>')}
+function outfit(o,showDelta=false){return card('<div style="display:flex;align-items:flex-start;gap:4px"><strong>'+esc(o.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</strong>'+(showDelta?deltaMarker(o):'')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:6px;margin:8px 0">'+o.slots.flatMap(s=>s.codes).map(img).join('')+'</div>'+'<div class="tr-outfit-actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+button('Edit outfit','edit-outfit',o.id).replace('class="secondary"','class="secondary" style="grid-column:1/-1"')+button("I'm wearing this",'wear',o.id)+button('Remove outfit','remove-outfit',o.id)+'</div>')}
+// Manual travel outfit edits are isolated until Save, and use wardrobe codes.
+// Keep the existing role/layer representation for warmth and packing tools.
+const editRole=g=>({Tops:'top',Dresses:'dress',Pants:'bottom',Skirts:'bottom',Shoes:'shoe',Outerwear:'outer',Bags:'bag',Specialty:'specialty'})[g?.category]||
+ ({Scarves:'scarf',Gloves:'gloves',Hats:'hat',Tights:'tights',Jewelry:'jewelry',Belts:'belt','Hair accessories':'hair'})[g?.subcategory]||null;
+const editGarment=c=>state.items.find(g=>g.item_code===c);
+function removeEditCode(slots,i,j){
+ const slot=slots[i];slot.codes.splice(j,1);
+ if(!slot.codes.length)slots.splice(i,1);
+ else if(slot.codes.length===1)slot.role=editRole(editGarment(slot.codes[0]))||slot.role;
+}
+function addEditCode(slots,g,index=slots.length){
+ const role=editRole(g);if(!role||slots.some(s=>s.codes.includes(g.item_code)))return;
+ if(role==='top'||role==='dress'){
+  for(const s of slots){
+   if(!['top','dress'].includes(s.role)||s.codes.length!==1)continue;
+   const other=editGarment(s.codes[0]);if(!other)continue;
+   const pair=layerDirections(other,g)[0];
+   if(pair){s.codes=pair.map(x=>x.item_code);s.role=editRole(pair[0]);return;}
+  }
+ }
+ slots.splice(Math.min(index,slots.length),0,{role,codes:[g.item_code]});
+}
+function replaceEditCode(slots,i,j,g){
+ const slot=slots[i],old=slot.codes[j];
+ if(old===g.item_code||slots.some(s=>s.codes.includes(g.item_code)))return;
+ if(slot.codes.length===1){slots[i]={role:editRole(g),codes:[g.item_code]};return;}
+ // Preserve a valid layered top/dress pair, or keep the pieces as separate slots.
+ const other=editGarment(slot.codes[j===0?1:0]);
+ const pairs=other?layerDirections(other,g):[];
+ if(pairs.length){slot.codes=pairs[0].map(x=>x.item_code);slot.role=editRole(pairs[0][0]);return;}
+ removeEditCode(slots,i,j);addEditCode(slots,g,i+(j===0?0:1));
+}
+function openOutfitEditor(t,id){
+ const original=plan(t).outfits.find(o=>o.id===id);if(!original||busy)return;
+ const edited=structuredClone(original),snapshot=JSON.stringify(original);
+ let saving=false,pick=null;
+ const itemName=c=>editGarment(c)?.name||c+' (unavailable)';
+ function options(values,selected){return values.map(v=>'<option value="'+esc(v)+'" '+(v===selected?'selected':'')+'>'+esc(v==='Other'?'Accessories':v)+'</option>').join('')}
+ function paint(){
+  modal('<h3>Edit outfit</h3><p class="small">'+esc(nice(edited.date))+' · '+esc(edited.activities.map(a=>a.type+' '+a.start+':00–'+a.end+':00').join(' · '))+'</p>'+
+   '<div id="tr-editor-items" style="display:grid;gap:8px">'+edited.slots.flatMap((s,i)=>s.codes.map((c,j)=>{
+    const g=editGarment(c);return '<div style="display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:center;border:1px solid #e5e5e5;border-radius:10px;padding:8px">'+
+    (g?'<img loading="lazy" src="'+esc(image(g))+'" alt="" style="width:54px;height:64px;object-fit:contain">':'<span></span>')+
+    '<div style="min-width:0"><strong style="overflow-wrap:anywhere">'+esc(itemName(c))+'</strong><div style="display:flex;gap:6px;margin-top:5px"><button class="secondary" type="button" data-tr-edit="replace" data-i="'+i+'" data-j="'+j+'">Replace</button><button class="secondary" type="button" data-tr-edit="remove" data-i="'+i+'" data-j="'+j+'">Remove</button></div></div></div>';
+   })).join('')+'</div>'+
+   '<button type="button" class="secondary" style="width:100%;margin-top:10px" data-tr-edit="add">+ Add garment</button>'+
+   '<p class="small">Manual edits update this outfit and the trip wardrobe. Stylist compatibility and weather rules are not enforced; check the temperature difference after saving.</p>'+
+   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" class="secondary" data-tr-edit="cancel">Cancel</button><button type="button" class="primary" data-tr-edit="save" '+(!edited.slots.length?'disabled':'')+'>Save outfit</button></div>');
+  bind();
+ }
+ function choose(i=null,j=null){
+  const old=i===null?null:editGarment(edited.slots[i].codes[j]);
+  pick={i,j,category:old?.category||'All',sub:'All'};
+  modal('<h3>'+ (i===null?'Add garment':'Replace garment')+'</h3>'+
+   (i===null?'':'<p class="small">Replacing '+esc(itemName(edited.slots[i].codes[j]))+'</p>')+
+   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label>Category<select id="tr-edit-cat">'+options(['All',...Object.keys(WARDROBE_CATEGORIES)],pick.category)+'</select></label><label>Type<select id="tr-edit-sub"></select></label></div>'+
+   '<input id="tr-edit-search" type="search" placeholder="Search wardrobe" aria-label="Search wardrobe" style="width:100%;margin:8px 0">'+
+   '<div id="tr-edit-choices" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:48dvh;overflow:auto"></div>'+
+   '<button type="button" class="secondary" style="width:100%;margin-top:10px" data-tr-edit="back">Back to outfit</button>');
+  const cat=document.getElementById('tr-edit-cat'),sub=document.getElementById('tr-edit-sub'),search=document.getElementById('tr-edit-search'),box=document.getElementById('tr-edit-choices');
+  function showItems(){
+   const used=new Set(edited.slots.flatMap(s=>s.codes)),query=search.value.trim().toLowerCase();
+   const available=state.items.filter(g=>editRole(g)&&!used.has(g.item_code)&&!window.isWardrobeArchived?.(g)&&
+    (cat.value==='All'||g.category===cat.value)&&(sub.value==='All'||g.subcategory===sub.value)&&
+    [g.name,g.brand,g.category,g.subcategory].join(' ').toLowerCase().includes(query));
+   box.innerHTML=available.map(g=>'<button type="button" class="secondary" data-tr-edit="choose" data-code="'+esc(g.item_code)+'" style="min-width:0;display:grid;gap:4px;align-content:start;justify-items:center;padding:6px;margin:0"><img loading="lazy" src="'+esc(image(g))+'" alt="" style="width:100%;height:78px;object-fit:contain"><span style="font-size:12px;overflow-wrap:anywhere">'+esc(g.name)+'</span></button>').join('')||'<p class="small" style="grid-column:1/-1">No matching garments.</p>';
+  }
+  function showTypes(){sub.innerHTML=options(['All',...(WARDROBE_CATEGORIES[cat.value]||[])],'All');showItems()}
+  cat.onchange=showTypes;sub.onchange=showItems;search.oninput=showItems;
+  showTypes();bind();
+ }
+ function bind(){
+  document.querySelector('#modalroot .modal').onclick=async e=>{
+   const b=e.target.closest('[data-tr-edit]');if(!b||saving)return;
+   const i=Number(b.dataset.i),j=Number(b.dataset.j);
+   switch(b.dataset.trEdit){
+    case 'replace':choose(i,j);break;
+    case 'remove':removeEditCode(edited.slots,i,j);paint();break;
+    case 'add':choose();break;
+    case 'back':paint();break;
+    case 'choose':{
+     const g=editGarment(b.dataset.code);if(!g||!editRole(g)||edited.slots.some(s=>s.codes.includes(g.item_code)))return;
+     if(pick.i===null)addEditCode(edited.slots,g);else replaceEditCode(edited.slots,pick.i,pick.j,g);
+     paint();break;
+    }
+    case 'cancel':closeModal();break;
+    case 'save':{
+     if(busy||!edited.slots.length)return;
+     saving=busy=true;b.disabled=true;b.textContent='Saving…';
+     try{
+      const latest=find(t.id),next=latest&&structuredClone(latest),idx=next?.plan.outfits.findIndex(o=>o.id===id)??-1;
+      if(idx<0||JSON.stringify(next.plan.outfits[idx])!==snapshot)throw Error('This outfit has changed. Cancel and reopen the editor.');
+      next.plan.outfits[idx]=edited;
+      await save(next);closeModal();if(state.page==='travel')render();
+     }catch(err){alert(err.message||String(err));b.disabled=false;b.textContent='Save outfit'}
+     finally{saving=busy=false}
+     break;
+    }
+   }
+  };
+ }
+ paint();
+}
+
 // Packing optimizer: reduce the union of selected outfit codes, without adding
 // new garments, touching manual packing entries, or changing the user's wardrobe.
 const packRank=g=>({Outerwear:0,Shoes:1,Pants:2,Skirts:2,Tops:3,Dresses:3,Bags:4,Other:5})[g?.category]??6;
@@ -455,5 +559,5 @@ window.renderTravel=function(m){if(travelWeatherTimer!==null){clearInterval(trav
 
 };
 window.saveTravelOutfit=(ctx,activities,slots)=>mutate(async()=>{const t=find(ctx.tripId);if(!t||!slots.length)throw Error('No outfit to save');const n=structuredClone(t);n.plan.outfits.push({id:crypto.randomUUID(),date:ctx.date,activities,slots});await save(n);active=t.id;view='days';nav('travel')});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-tr]');if(!b)return;const a=b.dataset.tr,v=b.dataset.arg,t=current();if(a==='setup-back'){draftField();if(confirm('Discard unsaved trip changes?')){++coverRequest;draft=null;calendarState=null;render()}return}if(a==='setup-save'){saveDraft();return}if(a==='setup-search'){searchDraftCity();return}if(a==='setup-city'){draftField();const p=draft.results[+v];if(!p)return;const first=!draft.places.length;draft.places.push({place:p,start:first?draft.trip.start_date:'',end:first?draft.trip.end_date:''});draft.search='';draft.results=[];draft.status='';render();if(first&&draft.coverMode==='auto')autoCover();return}if(a==='setup-remove-city'){draftField();draft.places.splice(+v,1);render();if(draft.coverMode==='auto'){++coverRequest;draft.trip.cover=null;draft.coverInfo=null;render();autoCover()}return}if(a==='setup-calendar'){openCalendar();return}if(a==='setup-location-dates'){openCalendar(+v);return}if(a==='setup-cover-prev'||a==='setup-cover-next'){coverStep(a==='setup-cover-prev'?-1:1);return}if(a==='setup-auto-cover'){autoCover();return}if(a==='setup-clear-cover'){draftField();++coverRequest;draft.coverChoices=[];draft.trip.cover=null;draft.coverInfo=null;draft.coverMode='manual';render();return}if(a==='calendar-back'){calendarState=null;render();return}if(a==='calendar-prev'||a==='calendar-next'){const c=calendarState;c.month=new Date(c.month.getFullYear(),c.month.getMonth()+(a==='calendar-next'?1:-1),1);render();return}if(a==='calendar-day'){const c=calendarState;if(!c.picking){c.a=v;c.b='';c.picking=true}else{if(v<c.a){c.b=c.a;c.a=v}else c.b=v;c.picking=false}render();return}if(a==='calendar-done'){finishCalendar();return}if(a==='cancel'){closeModal();return}if(a==='retry'){loaded=false;render();return}if(a==='create'){edit();return}if(a==='menu'){const trip=find(v);if(!trip)return;modal('<h3>'+esc(trip.name)+'</h3>'+button('Edit trip','edit-from-list',v)+button('Delete trip','delete',v)+button('Cancel','cancel'));return}if(a==='edit-from-list'){const trip=find(v);if(trip)edit(trip);return}if(a==='open'){active=v;view='days';render();return}if(a==='list'){active=null;render();return}if(a==='delete'){closeModal();if(confirm('Delete this trip and its plans? Original garments will not be deleted.'))mutate(async()=>{await window.travelCloud('delete',v);trips=trips.filter(x=>x.id!==v);if(active===v)active=null});return}if(!t)return;if(a==='optimize-packing'){openPackingOptimizer(t);return}if(a==='edit'){edit(t);return}if(a==='wardrobe'){view='days';window.openUnifiedTravelWardrobe(t.id);return}if(a==='days'){view=a;render();return}if(a==='assign'){assign(t,v);return}if(a==='style'){window.beginTravelStylist({tripId:t.id,date:v,place:t.plan.days[v]});return}if(a==='add-items'){picker(t);return}if(a==='remove-items'){removePicker(t);return}if(a==='item'){openItemDetail(v,'travel');return}if(a==='wear'){const o=t.plan.outfits.find(x=>x.id===v);if(o)wear(o);return}if(a==='remove-outfit'){if(confirm('Remove this outfit and its unused automatically added garments?'))mutate(async()=>{const n=structuredClone(t);n.plan.outfits=n.plan.outfits.filter(o=>o.id!==v);await save(n)});return}if(a==='remove-item'){closeModal();const affected=t.plan.outfits.filter(o=>o.slots.some(s=>s.codes.includes(v)));if(confirm('Remove garment from this trip? '+affected.length+' affected outfits will be removed. Main wardrobe remains unchanged.'))mutate(async()=>{const n=structuredClone(t);n.plan.manual=n.plan.manual.filter(c=>c!==v);n.plan.outfits=n.plan.outfits.filter(o=>!affected.some(x=>x.id===o.id));await save(n)})}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tr]');if(!b)return;const a=b.dataset.tr,v=b.dataset.arg,t=current();if(a==='setup-back'){draftField();if(confirm('Discard unsaved trip changes?')){++coverRequest;draft=null;calendarState=null;render()}return}if(a==='setup-save'){saveDraft();return}if(a==='setup-search'){searchDraftCity();return}if(a==='setup-city'){draftField();const p=draft.results[+v];if(!p)return;const first=!draft.places.length;draft.places.push({place:p,start:first?draft.trip.start_date:'',end:first?draft.trip.end_date:''});draft.search='';draft.results=[];draft.status='';render();if(first&&draft.coverMode==='auto')autoCover();return}if(a==='setup-remove-city'){draftField();draft.places.splice(+v,1);render();if(draft.coverMode==='auto'){++coverRequest;draft.trip.cover=null;draft.coverInfo=null;render();autoCover()}return}if(a==='setup-calendar'){openCalendar();return}if(a==='setup-location-dates'){openCalendar(+v);return}if(a==='setup-cover-prev'||a==='setup-cover-next'){coverStep(a==='setup-cover-prev'?-1:1);return}if(a==='setup-auto-cover'){autoCover();return}if(a==='setup-clear-cover'){draftField();++coverRequest;draft.coverChoices=[];draft.trip.cover=null;draft.coverInfo=null;draft.coverMode='manual';render();return}if(a==='calendar-back'){calendarState=null;render();return}if(a==='calendar-prev'||a==='calendar-next'){const c=calendarState;c.month=new Date(c.month.getFullYear(),c.month.getMonth()+(a==='calendar-next'?1:-1),1);render();return}if(a==='calendar-day'){const c=calendarState;if(!c.picking){c.a=v;c.b='';c.picking=true}else{if(v<c.a){c.b=c.a;c.a=v}else c.b=v;c.picking=false}render();return}if(a==='calendar-done'){finishCalendar();return}if(a==='cancel'){closeModal();return}if(a==='retry'){loaded=false;render();return}if(a==='create'){edit();return}if(a==='menu'){const trip=find(v);if(!trip)return;modal('<h3>'+esc(trip.name)+'</h3>'+button('Edit trip','edit-from-list',v)+button('Delete trip','delete',v)+button('Cancel','cancel'));return}if(a==='edit-from-list'){const trip=find(v);if(trip)edit(trip);return}if(a==='open'){active=v;view='days';render();return}if(a==='list'){active=null;render();return}if(a==='delete'){closeModal();if(confirm('Delete this trip and its plans? Original garments will not be deleted.'))mutate(async()=>{await window.travelCloud('delete',v);trips=trips.filter(x=>x.id!==v);if(active===v)active=null});return}if(!t)return;if(a==='optimize-packing'){openPackingOptimizer(t);return}if(a==='edit'){edit(t);return}if(a==='wardrobe'){view='days';window.openUnifiedTravelWardrobe(t.id);return}if(a==='days'){view=a;render();return}if(a==='assign'){assign(t,v);return}if(a==='style'){window.beginTravelStylist({tripId:t.id,date:v,place:t.plan.days[v]});return}if(a==='add-items'){picker(t);return}if(a==='remove-items'){removePicker(t);return}if(a==='item'){openItemDetail(v,'travel');return}if(a==='edit-outfit'){openOutfitEditor(t,v);return}if(a==='wear'){const o=t.plan.outfits.find(x=>x.id===v);if(o)wear(o);return}if(a==='remove-outfit'){if(confirm('Remove this outfit and its unused automatically added garments?'))mutate(async()=>{const n=structuredClone(t);n.plan.outfits=n.plan.outfits.filter(o=>o.id!==v);await save(n)});return}if(a==='remove-item'){closeModal();const affected=t.plan.outfits.filter(o=>o.slots.some(s=>s.codes.includes(v)));if(confirm('Remove garment from this trip? '+affected.length+' affected outfits will be removed. Main wardrobe remains unchanged.'))mutate(async()=>{const n=structuredClone(t);n.plan.manual=n.plan.manual.filter(c=>c!==v);n.plan.outfits=n.plan.outfits.filter(o=>!affected.some(x=>x.id===o.id));await save(n)})}});
 })();
