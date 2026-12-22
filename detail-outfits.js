@@ -16,7 +16,7 @@ const intersect=(a,b)=>new Set([...a].filter(v=>b.has(v)));
 function approved(a,b){
  if(a.item_code===b.item_code)return false;
  const vote=state.pairs[pairKey(a.item_code,b.item_code)];
- if(shoeOuterPair(a,b))return pairTrainable(a,b)&&homePairAllowed(a,b)&&sharedTrainableActivity(a,b)&&vote===true;
+ if(shoeOuterPair(a,b)||bagScarfPair(a,b))return pairTrainable(a,b)&&homePairAllowed(a,b)&&sharedTrainableActivity(a,b)&&vote===true;
  return pairTrainable(a,b)?homePairAllowed(a,b)&&sharedTrainableActivity(a,b)&&vote===true:vote!==false;
 }
 let active=null;
